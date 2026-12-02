@@ -220,13 +220,15 @@ export async function fetchTripPickingLists(
   base: string,
   token: string,
   rawIds: unknown,
-  timeoutMs?: number,
+  /* ตัวเลข = timeout ต่อคำขอ; ฟังก์ชัน = เรียกก่อนทุกรอบ (ให้ผู้เรียกโยนเมื่อพ้นเส้นตายของทั้งรอบ) แล้วใช้ค่าที่คืนเป็น timeout */
+  timeout?: number | (() => number),
 ): Promise<{ lists: Array<{ id: string; items: unknown[] }> }> {
   const ids = Array.isArray(rawIds) ? rawIds.slice(0, SCAN_MAX_IDS).map(String) : []
   const out: Array<{ id: string; items: unknown[] }> = []
 
   for (let i = 0; i < ids.length; i += SCAN_CONCURRENCY) {
     const chunk = ids.slice(i, i + SCAN_CONCURRENCY)
+    const timeoutMs = typeof timeout === 'function' ? timeout() : timeout
     const done = await Promise.all(chunk.map(async (id) => {
       try {
         const spec = OPS.tripPickingList({ id })

@@ -39,8 +39,8 @@ const POLL_PAGES = 2
 const LOGIN_TIMEOUT_MS = 20_000
 const PULL_TIMEOUT_MS = 60_000
 
-/** เพดานทั้งรอบ ~3.5 นาที (cron ทุก 5 นาที) — เกินแล้วหยุดงานที่เหลือและบันทึก tms_timeout */
-const RUN_DEADLINE_MS = 210_000
+/** เพดานทั้งรอบ 140 วินาที (Edge wall clock 150 วินาที) — เกินแล้วหยุดงานที่เหลือและบันทึก tms_timeout */
+const RUN_DEADLINE_MS = 140_000
 let deadline = Infinity
 const checkDeadline = (): void => {
   if (Date.now() > deadline) throw new PullError('tms_timeout')
@@ -49,6 +49,11 @@ const checkDeadline = (): void => {
 const capped = (ms: number): number => {
   checkDeadline()
   return Math.max(1000, Math.min(ms, deadline - Date.now()))
+}
+
+/** catch ที่กลืนความล้มเหลวของขั้นรอง — แต่เส้นตายของทั้งรอบต้องทะลุขึ้นไปให้รอบถูกบันทึกเป็น tms_timeout */
+const rethrowDeadline = (e: unknown): void => {
+  if (e instanceof PullError && e.message === 'tms_timeout') throw e
 }
 
 const isTimeout = (e: unknown): boolean =>
@@ -174,7 +179,7 @@ async function pullTodayTrips(token: string, w: Warehouse, today: string): Promi
 
   const withId = trips.filter((t) => t.id)
   const detailed = withId.length
-    ? await fetchTripPickingLists(TMS_BASE, token, withId.map((t) => String(t.id)), capped(PULL_TIMEOUT_MS))
+    ? await fetchTripPickingLists(TMS_BASE, token, withId.map((t) => String(t.id)), () => capped(PULL_TIMEOUT_MS))
     : { lists: [] as Array<{ id: string; items: unknown[] }> }
   const byTrip = new Map(detailed.lists.map((l) => [l.id, l.items as PlHeader[]]))
 
@@ -224,12 +229,12 @@ async function runPull(sb: Admin, user: string, pass: string): Promise<number> {
         from: today, to: today, warehouses: [r.w.code],
         seen: r.trips.map((t) => t.id).filter((id): id is string => !!id),
       })
-    } catch { /* ไม่ใช่ความล้มเหลวของรอบดึง */ }
+    } catch (e) { rethrowDeadline(e) /* อื่น ๆ ไม่ใช่ความล้มเหลวของรอบดึง */ }
   }
 
-  try { await call(sb, 'auto_import', {}) } catch { /* เหมือนเว็บ: นำเข้าอัตโนมัติล้มไม่ทำให้รอบล้ม */ }
+  try { await call(sb, 'auto_import', {}) } catch (e) { rethrowDeadline(e) /* เหมือนเว็บ: ล้มอื่น ๆ ไม่ทำให้รอบล้ม */ }
   if (changed > 0) {
-    try { await call(sb, 'refresh_qty', {}) } catch { /* เหมือนเว็บ */ }
+    try { await call(sb, 'refresh_qty', {}) } catch (e) { rethrowDeadline(e) /* เหมือนเว็บ */ }
   }
   return ours
 }
