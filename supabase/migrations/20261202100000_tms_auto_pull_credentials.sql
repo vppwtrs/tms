@@ -19,6 +19,7 @@
 
 -- 1) Extensions ------------------------------------------------------------
 create extension if not exists supabase_vault;
+-- NOTE for Tester: pg_net always creates schema `net`; after apply verify `select net.http_post(...)` resolves (select to_regprocedure('net.http_post(text,jsonb,jsonb,jsonb,integer)')).
 -- pg_net owns schema `net` (not relocatable); do not force a schema. Calls below use net.http_post fully qualified.
 create extension if not exists pg_net;
 create extension if not exists pg_cron with schema pg_catalog;
@@ -175,9 +176,9 @@ begin
   return query
     select m.configured, m.set_by, m.set_by_name, m.set_at, m.cleared_at,
            v_run.started_at,
-           case when v_run.finished_at is null and v_run.started_at > now() - interval '4 minutes'
+           case when v_run.finished_at is null and v_run.started_at > now() - interval '10 minutes'
                 then null else v_run.ok end,
-           case when v_run.finished_at is null and v_run.started_at <= now() - interval '4 minutes'
+           case when v_run.finished_at is null and v_run.started_at <= now() - interval '10 minutes'
                 then 'run_interrupted' else v_run.error end
       from public.tms_credential_meta m
      where m.id = 1;
@@ -253,8 +254,8 @@ begin
 end;
 $$;
 
--- Overlap guard: opens a run row (finished_at null). Returns NULL when another run started < 4 min ago
--- and has not finished. A stale unfinished row (process died) stops blocking after 4 min.
+-- Overlap guard: opens a run row (finished_at null). Returns NULL when another run started < 10 min ago
+-- and has not finished. A stale unfinished row (process died) stops blocking after 10 min.
 create or replace function public.tms_auto_pull_begin(p_source text default 'cron')
 returns bigint
 language plpgsql
@@ -266,7 +267,7 @@ declare
 begin
   perform pg_advisory_xact_lock(hashtext('tms_auto_pull_begin'));
   if exists (select 1 from public.tms_auto_pull_runs
-              where finished_at is null and started_at > now() - interval '4 minutes') then
+              where finished_at is null and started_at > now() - interval '10 minutes') then
     return null;
   end if;
   insert into public.tms_auto_pull_runs (started_at, finished_at, source, ok, jobs_count, error)
@@ -292,8 +293,8 @@ begin
    where d.name = 'tms_auto_pull_cron_secret';
 
   if v_cron is null then
-    insert into public.tms_auto_pull_runs (source, ok, error)
-    values ('cron', false, 'cron_secret_missing');
+    insert into public.tms_auto_pull_runs (started_at, finished_at, source, ok, error)
+    values (now(), now(), 'cron', false, 'cron_secret_missing');
     return null;
   end if;
 

@@ -39,6 +39,18 @@ const POLL_PAGES = 2
 const LOGIN_TIMEOUT_MS = 20_000
 const PULL_TIMEOUT_MS = 60_000
 
+/** เพดานทั้งรอบ ~3.5 นาที (cron ทุก 5 นาที) — เกินแล้วหยุดงานที่เหลือและบันทึก tms_timeout */
+const RUN_DEADLINE_MS = 210_000
+let deadline = Infinity
+const checkDeadline = (): void => {
+  if (Date.now() > deadline) throw new PullError('tms_timeout')
+}
+/** timeout ต่อคำขอ แต่ไม่เกินเวลาที่เหลือของทั้งรอบ */
+const capped = (ms: number): number => {
+  checkDeadline()
+  return Math.max(1000, Math.min(ms, deadline - Date.now()))
+}
+
 const isTimeout = (e: unknown): boolean =>
   e instanceof DOMException && (e.name === 'TimeoutError' || e.name === 'AbortError')
 
@@ -77,7 +89,7 @@ async function login(user: string, pass: string): Promise<string> {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', accept: 'application/json', tenant: TENANT },
       body: JSON.stringify({ userName: user, password: pass }),
-      signal: AbortSignal.timeout(LOGIN_TIMEOUT_MS),
+      signal: AbortSignal.timeout(capped(LOGIN_TIMEOUT_MS)),
     })
   } catch (e) {
     throw new PullError(isTimeout(e) ? 'tms_timeout' : 'tms_unreachable')
@@ -101,7 +113,7 @@ async function listWarehouses(token: string): Promise<Warehouse[]> {
       method: spec.method,
       headers: { authorization: `Bearer ${token}`, accept: 'application/json', 'Content-Type': 'application/json' },
       body: spec.method === 'GET' ? undefined : JSON.stringify(spec.body ?? {}),
-      signal: AbortSignal.timeout(PULL_TIMEOUT_MS),
+      signal: AbortSignal.timeout(capped(PULL_TIMEOUT_MS)),
     })
     if (r.status === 401) { cached = null; throw new PullError('tms_token_rejected') }
     if (!r.ok) throw new PullError('tms_warehouses_failed')
@@ -127,7 +139,7 @@ async function warehouseGuid(token: string, w: Warehouse): Promise<string> {
     method: spec.method,
     headers: { authorization: `Bearer ${token}`, accept: 'application/json', 'Content-Type': 'application/json' },
     body: JSON.stringify(spec.body ?? {}),
-    signal: AbortSignal.timeout(PULL_TIMEOUT_MS),
+    signal: AbortSignal.timeout(capped(PULL_TIMEOUT_MS)),
   })
   if (!r.ok) throw new PullError('tms_warehouses_failed')
   const hit = unwrap(await r.json().catch(() => null)).map(toWarehouse).find((x) => x.code === w.code && x.id)
@@ -148,7 +160,7 @@ async function pullTodayTrips(token: string, w: Warehouse, today: string): Promi
   const scan = await scanPages(
     TMS_BASE, token,
     (page) => OPS.trips({ guid, page }),
-    { from: today, dateField: 'orderDate', pageSize: 200, maxPages: POLL_PAGES, timeoutMs: PULL_TIMEOUT_MS },
+    { from: today, dateField: 'orderDate', pageSize: 200, maxPages: POLL_PAGES, timeoutMs: capped(PULL_TIMEOUT_MS) },
   )
 
   const trips: TripHeader[] = []
@@ -162,7 +174,7 @@ async function pullTodayTrips(token: string, w: Warehouse, today: string): Promi
 
   const withId = trips.filter((t) => t.id)
   const detailed = withId.length
-    ? await fetchTripPickingLists(TMS_BASE, token, withId.map((t) => String(t.id)), PULL_TIMEOUT_MS)
+    ? await fetchTripPickingLists(TMS_BASE, token, withId.map((t) => String(t.id)), capped(PULL_TIMEOUT_MS))
     : { lists: [] as Array<{ id: string; items: unknown[] }> }
   const byTrip = new Map(detailed.lists.map((l) => [l.id, l.items as PlHeader[]]))
 
@@ -175,6 +187,7 @@ async function pullTodayTrips(token: string, w: Warehouse, today: string): Promi
 }
 
 async function call(sb: Admin, op: string, args: Record<string, unknown>): Promise<Record<string, unknown>> {
+  checkDeadline()
   const { data, error } = await sb.rpc('tms_auto_pull_call', { p_op: op, p_args: args })
   /* error.message มาจากฐาน ไม่ใช่จาก TMS แต่ก็ไม่ส่งต่อ — ใช้รหัสตาม op */
   if (error) throw new PullError(error.message?.includes('no_actor') ? 'no_actor' : `db_${op}_failed`)
@@ -187,7 +200,7 @@ async function runPull(sb: Admin, user: string, pass: string): Promise<number> {
   const warehouses = await listWarehouses(token)
 
   const runs: WarehouseRun[] = []
-  for (const w of warehouses) runs.push(await pullTodayTrips(token, w, today))
+  for (const w of warehouses) { checkDeadline(); runs.push(await pullTodayTrips(token, w, today)) }
   const ours = runs.reduce((n, r) => n + r.trips.length, 0)
   if (!ours) return 0
 
@@ -247,12 +260,13 @@ Deno.serve(async (req) => {
   ])
   if (loginBackoffActive(last ?? null, meta?.set_at ?? null)) return reply({ skipped: 'login_backoff' })
 
-  /* กันรอบซ้อน: เปิดแถวรอบก่อนยิง TMS — มีรอบอื่นเริ่มไม่ถึง 4 นาทีและยังไม่จบ = ข้าม */
+  /* กันรอบซ้อน: เปิดแถวรอบก่อนยิง TMS — มีรอบอื่นเริ่มไม่ถึง 10 นาทีและยังไม่จบ = ข้าม */
   const { data: runId, error: beginErr } = await sb.rpc('tms_auto_pull_begin', { p_source: 'cron' })
   if (beginErr) return reply({ error: 'run_begin_failed' }, 500)
   if (runId == null) return reply({ skipped: 'already_running' })
 
   const started = new Date()
+  deadline = Date.now() + RUN_DEADLINE_MS
   let ok = false
   let jobs = 0
   let code: string | null = null
