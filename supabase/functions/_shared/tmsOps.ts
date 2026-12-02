@@ -170,7 +170,7 @@ export async function scanPages(
   base: string,
   token: string,
   build: (page: number) => Op,
-  opts: { from: string; dateField: string; pageSize: number; maxPages: number },
+  opts: { from: string; dateField: string; pageSize: number; maxPages: number; timeoutMs?: number },
 ): Promise<ScanResult> {
   const items: unknown[] = []
   let complete = false
@@ -186,6 +186,8 @@ export async function scanPages(
         'Content-Type': 'application/json',
       },
       body: spec.method === 'GET' ? undefined : JSON.stringify(spec.body ?? {}),
+      /* timeout เป็นทางเลือก — gateway ไม่ส่ง จึงไม่เปลี่ยนพฤติกรรมเดิม; tms-auto-pull ส่งเพื่อกันค้างจนถูกฆ่า */
+      signal: opts.timeoutMs ? AbortSignal.timeout(opts.timeoutMs) : undefined,
     })
     /* หน้าไหนพัง หยุดตรงนั้นแล้วคืนของที่ได้มาแล้ว พร้อมบอกว่ายังไม่ครบ
        ดีกว่าโยนทิ้งทั้งรอบเพราะหน้าที่เจ็ดตอบไม่ดี */
@@ -218,6 +220,7 @@ export async function fetchTripPickingLists(
   base: string,
   token: string,
   rawIds: unknown,
+  timeoutMs?: number,
 ): Promise<{ lists: Array<{ id: string; items: unknown[] }> }> {
   const ids = Array.isArray(rawIds) ? rawIds.slice(0, SCAN_MAX_IDS).map(String) : []
   const out: Array<{ id: string; items: unknown[] }> = []
@@ -235,6 +238,7 @@ export async function fetchTripPickingLists(
             'Content-Type': 'application/json',
           },
           body: JSON.stringify(spec.body ?? {}),
+          signal: timeoutMs ? AbortSignal.timeout(timeoutMs) : undefined,
         })
         if (!r.ok) return { id, items: [] as unknown[] }
         const body = await r.json().catch(() => null)

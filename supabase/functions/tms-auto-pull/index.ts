@@ -35,6 +35,13 @@ const CRON_SECRET = Deno.env.get('TMS_AUTO_PULL_CRON_SECRET') ?? ''
 /** เหมือน POLL_MAX_PAGES ของเว็บฝั่ง trips: 2 หน้าแรกพอสำหรับงานของวันนี้ */
 const POLL_PAGES = 2
 
+/** เพดานเวลาต่อคำขอ — กัน TMS ค้างจนฟังก์ชันถูกฆ่าก่อนเขียนแถวรอบ */
+const LOGIN_TIMEOUT_MS = 20_000
+const PULL_TIMEOUT_MS = 60_000
+
+const isTimeout = (e: unknown): boolean =>
+  e instanceof DOMException && (e.name === 'TimeoutError' || e.name === 'AbortError')
+
 /** ข้อผิดพลาดที่รู้จัก — message เป็นรหัสสั้นที่ปลอดภัยต่อการบันทึก ไม่ใช่ข้อความจาก TMS */
 class PullError extends Error {}
 
@@ -70,9 +77,10 @@ async function login(user: string, pass: string): Promise<string> {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', accept: 'application/json', tenant: TENANT },
       body: JSON.stringify({ userName: user, password: pass }),
+      signal: AbortSignal.timeout(LOGIN_TIMEOUT_MS),
     })
-  } catch {
-    throw new PullError('tms_unreachable')
+  } catch (e) {
+    throw new PullError(isTimeout(e) ? 'tms_timeout' : 'tms_unreachable')
   }
   /* ไม่อ่าน body ของกรณีไม่ผ่าน — อาจสะท้อนรหัสกลับมา */
   if (!r.ok) throw new PullError('tms_login_failed')
@@ -93,6 +101,7 @@ async function listWarehouses(token: string): Promise<Warehouse[]> {
       method: spec.method,
       headers: { authorization: `Bearer ${token}`, accept: 'application/json', 'Content-Type': 'application/json' },
       body: spec.method === 'GET' ? undefined : JSON.stringify(spec.body ?? {}),
+      signal: AbortSignal.timeout(PULL_TIMEOUT_MS),
     })
     if (r.status === 401) { cached = null; throw new PullError('tms_token_rejected') }
     if (!r.ok) throw new PullError('tms_warehouses_failed')
@@ -118,6 +127,7 @@ async function warehouseGuid(token: string, w: Warehouse): Promise<string> {
     method: spec.method,
     headers: { authorization: `Bearer ${token}`, accept: 'application/json', 'Content-Type': 'application/json' },
     body: JSON.stringify(spec.body ?? {}),
+    signal: AbortSignal.timeout(PULL_TIMEOUT_MS),
   })
   if (!r.ok) throw new PullError('tms_warehouses_failed')
   const hit = unwrap(await r.json().catch(() => null)).map(toWarehouse).find((x) => x.code === w.code && x.id)
@@ -138,7 +148,7 @@ async function pullTodayTrips(token: string, w: Warehouse, today: string): Promi
   const scan = await scanPages(
     TMS_BASE, token,
     (page) => OPS.trips({ guid, page }),
-    { from: today, dateField: 'orderDate', pageSize: 200, maxPages: POLL_PAGES },
+    { from: today, dateField: 'orderDate', pageSize: 200, maxPages: POLL_PAGES, timeoutMs: PULL_TIMEOUT_MS },
   )
 
   const trips: TripHeader[] = []
@@ -152,7 +162,7 @@ async function pullTodayTrips(token: string, w: Warehouse, today: string): Promi
 
   const withId = trips.filter((t) => t.id)
   const detailed = withId.length
-    ? await fetchTripPickingLists(TMS_BASE, token, withId.map((t) => String(t.id)))
+    ? await fetchTripPickingLists(TMS_BASE, token, withId.map((t) => String(t.id)), PULL_TIMEOUT_MS)
     : { lists: [] as Array<{ id: string; items: unknown[] }> }
   const byTrip = new Map(detailed.lists.map((l) => [l.id, l.items as PlHeader[]]))
 
@@ -237,6 +247,11 @@ Deno.serve(async (req) => {
   ])
   if (loginBackoffActive(last ?? null, meta?.set_at ?? null)) return reply({ skipped: 'login_backoff' })
 
+  /* กันรอบซ้อน: เปิดแถวรอบก่อนยิง TMS — มีรอบอื่นเริ่มไม่ถึง 4 นาทีและยังไม่จบ = ข้าม */
+  const { data: runId, error: beginErr } = await sb.rpc('tms_auto_pull_begin', { p_source: 'cron' })
+  if (beginErr) return reply({ error: 'run_begin_failed' }, 500)
+  if (runId == null) return reply({ skipped: 'already_running' })
+
   const started = new Date()
   let ok = false
   let jobs = 0
@@ -245,7 +260,7 @@ Deno.serve(async (req) => {
     jobs = await runPull(sb, cred.username, cred.password)
     ok = true
   } catch (e) {
-    code = e instanceof PullError ? e.message : 'tms_pull_failed'
+    code = e instanceof PullError ? e.message : isTimeout(e) ? 'tms_timeout' : 'tms_pull_failed'
   }
 
   const { error: logErr } = await sb.rpc('tms_auto_pull_log_run', {
@@ -255,6 +270,7 @@ Deno.serve(async (req) => {
     p_jobs_count: jobs,
     p_error: code,
     p_source: 'cron',
+    p_run_id: runId,
   })
   if (logErr) console.warn('tms-auto-pull: log_run failed')
 

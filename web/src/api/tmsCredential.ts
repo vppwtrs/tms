@@ -75,12 +75,21 @@ const RUN_ERROR_LABEL: Record<string, string> = {
   tms_no_allowed_warehouse: 'บัญชีนี้ไม่เห็นคลังที่ระบบรับผิดชอบ',
   tms_pull_failed: 'ดึงข้อมูลจาก TMS ไม่สำเร็จ',
   no_actor: 'ไม่พบแอดมินที่ตั้งรหัส (ถูกปิดบัญชี?) — ตั้งรหัสใหม่',
+  tms_timeout: 'TMS ตอบช้าเกินกำหนด',
+  tms_warehouse_guid_missing: 'หา GUID ของคลังจาก TMS ไม่เจอ',
+  run_interrupted: 'รอบดึงถูกตัดกลางคัน (ฟังก์ชันค้างหรือถูกหยุด)',
+  db_push_shipments_failed: 'บันทึกใบสั่งลงฐานไม่สำเร็จ',
+  db_push_trips_failed: 'บันทึกเที่ยวลงฐานไม่สำเร็จ',
+  db_reconcile_failed: 'เทียบเที่ยวกับ TMS ไม่สำเร็จ',
+  db_auto_import_failed: 'นำเข้าอัตโนมัติไม่สำเร็จ',
+  db_refresh_qty_failed: 'ซ่อมจำนวนสินค้าไม่สำเร็จ',
   cron_secret_missing: 'ยังไม่ได้ตั้ง cron secret ฝั่งเซิร์ฟเวอร์',
 }
 
 export function runResultText(s: Pick<TmsCredentialStatus, 'lastRunStartedAt' | 'lastRunOk' | 'lastRunError'>, fmt: (iso: string) => string): string {
   if (!s.lastRunStartedAt) return 'ยังไม่มีรอบดึงอัตโนมัติ'
   const when = fmt(s.lastRunStartedAt)
+  if (s.lastRunOk === null) return `รอบล่าสุด ${when} — กำลังทำงาน`
   if (s.lastRunOk) return `รอบล่าสุด ${when} — สำเร็จ`
   const code = s.lastRunError ?? ''
   const label = RUN_ERROR_LABEL[code] ?? (code || 'ไม่ทราบสาเหตุ')
@@ -90,4 +99,16 @@ export function runResultText(s: Pick<TmsCredentialStatus, 'lastRunStartedAt' | 
 export function credentialStatusText(s: TmsCredentialStatus, fmt: (iso: string) => string): string {
   if (!s.configured) return s.clearedAt ? `ยังไม่ได้ตั้งรหัส (ล้างเมื่อ ${fmt(s.clearedAt)})` : 'ยังไม่ได้ตั้งรหัส'
   return `ตั้งไว้แล้ว โดย ${s.setByName ?? '—'} เมื่อ ${s.setAt ? fmt(s.setAt) : '—'}`
+}
+
+/** รอบดึงเงียบเกินเวลา = cron/pg_net/ฟังก์ชันไม่ทำงาน (404/401/5xx ไม่เขียนแถวรอบ) — เตือนเมื่อตั้งรหัสแล้วแต่ไม่มีรอบใหม่เกิน 15 นาที
+ *  ยกเว้นรอบล่าสุดล้มเพราะล็อกอิน: ตอนนั้นระบบพักล็อกอินเองโดยตั้งใจ ข้อความรอบล่าสุดอธิบายอยู่แล้ว */
+export const STALE_RUN_MS = 15 * 60 * 1000
+
+export function runIsStale(s: TmsCredentialStatus, now: number = Date.now()): boolean {
+  if (!s.configured) return false
+  if (s.lastRunError === 'tms_login_failed') return false
+  const since = Date.parse(s.lastRunStartedAt ?? s.setAt ?? '')
+  if (!Number.isFinite(since)) return false
+  return now - since > STALE_RUN_MS
 }

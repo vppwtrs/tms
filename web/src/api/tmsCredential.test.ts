@@ -35,3 +35,19 @@ describe('status text', () => {
     expect(runResultText({ ...base, lastRunStartedAt: 'T3', lastRunOk: false, lastRunError: 'weird' }, fmt)).toContain('weird')
   })
 })
+
+import { runIsStale } from './tmsCredential'
+describe('runIsStale', () => {
+  const now = Date.parse('2026-12-02T10:00:00Z')
+  const s = { ...base, setAt: '2026-12-02T08:00:00Z' }
+  it('warns only when configured and last run (or set time) older than 15 min', () => {
+    expect(runIsStale({ ...s, lastRunStartedAt: '2026-12-02T09:50:00Z' }, now)).toBe(false)
+    expect(runIsStale({ ...s, lastRunStartedAt: '2026-12-02T09:40:00Z' }, now)).toBe(true)
+    expect(runIsStale({ ...s, lastRunStartedAt: null }, now)).toBe(true)
+    expect(runIsStale({ ...s, configured: false }, now)).toBe(false)
+    expect(runIsStale({ ...s, lastRunStartedAt: '2026-12-02T09:00:00Z', lastRunError: 'tms_login_failed' }, now)).toBe(false)
+  })
+  it('running label', () => {
+    expect(runResultText({ ...s, lastRunStartedAt: 'T', lastRunOk: null, lastRunError: null }, fmt)).toContain('กำลังทำงาน')
+  })
+})

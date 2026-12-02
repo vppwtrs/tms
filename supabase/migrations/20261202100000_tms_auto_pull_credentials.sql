@@ -6,7 +6,8 @@
 -- Rollback (manual, run in order; destroys stored credential on purpose):
 --   select cron.unschedule('tms-auto-pull');
 --   drop function public.tms_auto_pull_trigger();
---   drop function public.tms_auto_pull_log_run(timestamptz, timestamptz, boolean, int, text, text);
+--   drop function public.tms_auto_pull_begin(text);
+--   drop function public.tms_auto_pull_log_run(timestamptz, timestamptz, boolean, int, text, text, bigint);
 --   drop function public.get_tms_credential();
 --   drop function public.admin_tms_credential_status();
 --   drop function public.admin_clear_tms_credential();
@@ -18,7 +19,8 @@
 
 -- 1) Extensions ------------------------------------------------------------
 create extension if not exists supabase_vault;
-create extension if not exists pg_net with schema extensions;
+-- pg_net owns schema `net` (not relocatable); do not force a schema. Calls below use net.http_post fully qualified.
+create extension if not exists pg_net;
 create extension if not exists pg_cron with schema pg_catalog;
 
 -- 2) Metadata: who set / cleared the credential (no username, no secret) ----
@@ -172,7 +174,11 @@ begin
 
   return query
     select m.configured, m.set_by, m.set_by_name, m.set_at, m.cleared_at,
-           v_run.started_at, v_run.ok, v_run.error
+           v_run.started_at,
+           case when v_run.finished_at is null and v_run.started_at > now() - interval '4 minutes'
+                then null else v_run.ok end,
+           case when v_run.finished_at is null and v_run.started_at <= now() - interval '4 minutes'
+                then 'run_interrupted' else v_run.error end
       from public.tms_credential_meta m
      where m.id = 1;
 end;
@@ -207,7 +213,8 @@ create or replace function public.tms_auto_pull_log_run(
   p_ok          boolean,
   p_jobs_count  int,
   p_error       text default null,
-  p_source      text default 'cron'
+  p_source      text default 'cron',
+  p_run_id      bigint default null
 )
 returns bigint
 language plpgsql
@@ -220,6 +227,18 @@ begin
   if p_source not in ('cron', 'manual') then
     raise exception 'invalid source';
   end if;
+  -- finish the row opened by tms_auto_pull_begin when an id is given
+  if p_run_id is not null then
+    update public.tms_auto_pull_runs
+       set finished_at = coalesce(p_finished_at, now()),
+           ok = coalesce(p_ok, false),
+           jobs_count = greatest(coalesce(p_jobs_count, 0), 0),
+           error = left(p_error, 500)
+     where id = p_run_id
+    returning id into v_id;
+    if v_id is not null then return v_id; end if;
+  end if;
+
   insert into public.tms_auto_pull_runs (started_at, finished_at, source, ok, jobs_count, error)
   values (
     coalesce(p_started_at, now()),
@@ -229,6 +248,29 @@ begin
     greatest(coalesce(p_jobs_count, 0), 0),
     left(p_error, 500)
   )
+  returning id into v_id;
+  return v_id;
+end;
+$$;
+
+-- Overlap guard: opens a run row (finished_at null). Returns NULL when another run started < 4 min ago
+-- and has not finished. A stale unfinished row (process died) stops blocking after 4 min.
+create or replace function public.tms_auto_pull_begin(p_source text default 'cron')
+returns bigint
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_id bigint;
+begin
+  perform pg_advisory_xact_lock(hashtext('tms_auto_pull_begin'));
+  if exists (select 1 from public.tms_auto_pull_runs
+              where finished_at is null and started_at > now() - interval '4 minutes') then
+    return null;
+  end if;
+  insert into public.tms_auto_pull_runs (started_at, finished_at, source, ok, jobs_count, error)
+  values (now(), null, case when p_source in ('cron','manual') then p_source else 'cron' end, false, 0, null)
   returning id into v_id;
   return v_id;
 end;
@@ -283,10 +325,13 @@ grant execute on function public.admin_tms_credential_status() to authenticated,
 revoke all on function public.get_tms_credential() from public, anon, authenticated;
 grant execute on function public.get_tms_credential() to service_role;
 
-revoke all on function public.tms_auto_pull_log_run(timestamptz, timestamptz, boolean, int, text, text)
+revoke all on function public.tms_auto_pull_log_run(timestamptz, timestamptz, boolean, int, text, text, bigint)
   from public, anon, authenticated;
-grant execute on function public.tms_auto_pull_log_run(timestamptz, timestamptz, boolean, int, text, text)
+grant execute on function public.tms_auto_pull_log_run(timestamptz, timestamptz, boolean, int, text, text, bigint)
   to service_role;
+
+revoke all on function public.tms_auto_pull_begin(text) from public, anon, authenticated;
+grant execute on function public.tms_auto_pull_begin(text) to service_role;
 
 revoke all on function public.tms_auto_pull_trigger() from public, anon, authenticated;
 

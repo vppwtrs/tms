@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Badge, Button, ConfirmDialog, ErrorBox, Field, Input } from './ui'
 import {
-  clearTmsCredential, credentialStatusText, getTmsCredentialStatus, runResultText,
+  clearTmsCredential, credentialStatusText, getTmsCredentialStatus, runIsStale, runResultText,
   setTmsCredential, validateCredentialInput, type TmsCredentialStatus,
 } from '../api/tmsCredential'
 import { useCloudAuth } from '../context/CloudAuthContext'
@@ -81,6 +81,11 @@ export function TmsCredentialCard(): React.JSX.Element | null {
         <div role="status" style={{ marginBottom: 12, fontSize: 13 }}>
           <div>{credentialStatusText(status, fmtDateTime)}</div>
           {status.configured && <div className="text-xs text-muted">{runResultText(status, fmtDateTime)}</div>}
+          {runIsStale(status) && (
+            <div role="alert" style={{ marginTop: 6, color: 'var(--warning, var(--danger))' }}>
+              ไม่มีรอบดึงอัตโนมัติเกิน 15 นาที — ตรวจว่า Edge Function tms-auto-pull ถูก deploy และ cron secret ตรงกัน
+            </div>
+          )}
         </div>
       )}
 
