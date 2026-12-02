@@ -3785,13 +3785,26 @@
   border-color: transparent;
 }
 .tms-pulldot.is-warn { background: var(--warning); }
+.tms-pullbar.is-ok {
+  background: var(--success-bg);
+  color: var(--success);
+  border-color: transparent;
+}
+.tms-pulldot.is-ok { background: var(--success); }
+.tms-pullbar.is-error {
+  background: var(--danger-bg);
+  color: var(--danger);
+  border-color: transparent;
+}
+.tms-pulldot.is-error { background: var(--danger); }
 .tms-pulltext {
   font-size: var(--font-sm);
   color: inherit;
   text-align: left;
   text-decoration: none;
 }
-.tms-pullbar.is-warn .tms-pulltext { font-weight: 600; }
+.tms-pullbar.is-warn .tms-pulltext,
+.tms-pullbar.is-error .tms-pulltext { font-weight: 600; }
 
 /* ลิ้นชักขวา — ซ้อนทับหน้าเดิมโดยไม่พาคนออกจากหน้า */
 .drawer-overlay {

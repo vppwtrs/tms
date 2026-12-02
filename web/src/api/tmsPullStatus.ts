@@ -45,7 +45,7 @@ export interface PullBanner {
 const hhmm = (iso: string): string => {
   const d = new Date(iso)
   return Number.isFinite(d.getTime())
-    ? d.toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit', hour12: false })
+    ? d.toLocaleTimeString('en-GB', { timeZone: 'Asia/Bangkok', hour: '2-digit', minute: '2-digit', hour12: false })
     : '—'
 }
 

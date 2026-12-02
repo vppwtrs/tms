@@ -16,6 +16,7 @@ describe('pullBanner', () => {
     expect(b.kind).toBe('ok')
     expect(b.text).toContain('ทุก 5 นาที')
     expect(b.text).toContain('(7 งาน)')
+    expect(b.text).toContain('ล่าสุด 11:58')
   })
   it('running (ok null) within window stays ok', () => {
     expect(pullBanner(mk({ lastRunOk: null, jobsCount: null }), NOW).kind).toBe('ok')

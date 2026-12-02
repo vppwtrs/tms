@@ -87,6 +87,8 @@ export function TmsOrdersSection({ open, onOpenChange, onPending, onChanged }: {
 
   const needsSession = pull.error !== null && /NO_TMS|ยังไม่ได้เชื่อมกับ TMS/.test(pull.error)
   const warn = serverMode ? banner.kind === 'bad' : pull.error !== null
+  const okState = serverMode && banner.kind === 'ok'
+  const tone = serverMode ? (warn ? ' is-error' : okState ? ' is-ok' : '') : warn ? ' is-warn' : ''
   const mainText = serverMode
     ? banner.text
     : pull.error
@@ -103,8 +105,8 @@ export function TmsOrdersSection({ open, onOpenChange, onPending, onChanged }: {
           และบอกว่าตอนนี้ระบบยังต่อกับ TMS อยู่จริง
           การเข้าระบบ TMS ใหม่ทำที่หน้าล็อกอินของระบบ (token หมดอายุแล้วระบบพาออกเอง)
           จึงไม่มีปุ่มล็อกอินแยกตรงนี้ */}
-      <div className={`tms-pullbar${warn ? ' is-warn' : ''}`} role={warn ? 'alert' : undefined}>
-        <span className={`tms-pulldot${pull.busy ? ' is-busy' : ''}${warn ? ' is-warn' : ''}`} aria-hidden="true" />
+      <div className={`tms-pullbar${tone}`} role={warn ? 'alert' : undefined}>
+        <span className={`tms-pulldot${pull.busy ? ' is-busy' : ''}${tone}`} aria-hidden="true" />
         <button type="button" className="link-button tms-pulltext" onClick={() => setPullOpen(true)} title="ดูรายละเอียดการดึงข้อมูล">
           {mainText}
         </button>
