@@ -2,15 +2,14 @@ import { useState } from 'react'
 import { Button, ErrorBox, Select } from '../ui'
 import { useWarehouses, WarehouseNote, WarehouseFilter } from './useWarehouses'
 import { Stat, statGrid, downloadCsv } from './shared'
-import { pullPickingLists, PL_STATUS, type PlRow, type PlStatus } from '../../api/tmsPull'
+import { pullPickingListsForReport, PL_STATUS, type PlRow, type PlStatus } from '../../api/tmsPull'
 import { fmtNum } from '../../utils/format'
 
 /**
  * รายงาน Picking List — อ่านสดจาก TMS บริษัท ไม่ผ่านฐานของเรา
  *
- * ใช้ `pullPickingLists` ตัวเดียวกับรอบดึงข้อมูล ไม่ได้เขียนเส้นใหม่: กติกาว่า
- * ใบไหนเข้าเงื่อนไข วันไหนนับเป็นวันของใบ และช่องจำนวนชื่ออะไรบ้าง อยู่ในนั้นแล้ว
- * ทั้งชุด เขียนใหม่ที่นี่ = มีกฎสองชุดที่ต้องแก้พร้อมกันตลอดไป
+ * อ่าน Trip ตามวันที่เที่ยว และอ่านใบที่ยังไม่มีวันเที่ยวตามวันที่วางแผนส่ง
+ * ผ่าน pullPickingListsForReport เพื่อให้ช่วงวันที่ไม่ทำให้ใบตกหล่น
  *
  * **ไม่ยิงเองตอนเปิดแท็บ** ต้องกดดึง — หนึ่งครั้งคือคำขอจริงข้ามประเทศ
  * ไปหา TMS ที่คนทั้งบริษัทใช้อยู่ การยิงทุกครั้งที่ใครเผลอกดแท็บคือการกินทรัพยากร
@@ -42,7 +41,7 @@ export function PickingListReport({ range }: { range: { from: string; to: string
       /* ทุกคลังพร้อมกัน — คนละคลังคนละคำขอ ไม่มีอะไรขึ้นต่อกัน
          ข้อความคืบหน้าเขียนทับกันได้ระหว่างทาง แต่ยอดสรุปท้ายรอบเป็นของรวม */
       const all = await Promise.all(wh.list.map(async (w) => {
-        const res = await pullPickingLists(
+        const res = await pullPickingListsForReport(
           { from: range.from, to: range.to, warehouse: w, statuses },
           (msg) => setNote(`${w.code}: ${msg}`),
         )
@@ -70,9 +69,10 @@ export function PickingListReport({ range }: { range: { from: string; to: string
 
   const exportCsv = (): void => {
     if (!shown.length) return
-    const head = ['คลัง', 'เลข PL', 'ประเภท PL', 'วันที่วางแผนส่ง', 'เที่ยว', 'วันที่ของเที่ยว', 'สถานะใบ', 'สถานะเที่ยว', 'รหัสร้าน', 'Customer Name', 'Ship To Name', 'จังหวัด', 'หน่วย', 'จำนวนรวม', 'รหัสสินค้า', 'ชื่อสินค้า', 'จำนวน', 'แบ่งส่ง']
+    const head = ['คลัง', 'เลข PL', 'ประเภท PL', 'วันที่วางแผนส่ง', 'เที่ยว', 'วันที่ของเที่ยว', 'ที่มาวันกรอง', 'สถานะใบ', 'สถานะเที่ยว', 'รหัสร้าน', 'Customer Name', 'Ship To Name', 'จังหวัด', 'หน่วย', 'จำนวนรวม', 'รหัสสินค้า', 'ชื่อสินค้า', 'จำนวน', 'แบ่งส่ง']
     const body: (string | number)[][] = shown.map((r) => [
-      r.warehouse, r.pickingListNo, r.plType, r.planDeliveryDate, r.tripNo, r.tripDate, r.plStatus, r.tripStatus,
+      r.warehouse, r.pickingListNo, r.plType, r.planDeliveryDate, r.tripNo, r.tripDate,
+      r.tripDate ? 'วันที่เที่ยว' : 'วันที่วางแผนส่ง (สำรอง)', r.plStatus, r.tripStatus,
       r.dealerCode, r.dealerName, r.shipToName, r.province,
       r.unit ?? '', r.totalQty ?? '', r.itemNo, r.itemName, r.itemQty ?? '', r.itemSplitQty ?? '',
     ])
@@ -117,6 +117,10 @@ export function PickingListReport({ range }: { range: { from: string; to: string
         </div>
       </div>
 
+      <p className="text-xs text-muted" style={{ marginBottom: 12 }}>
+        ช่วงวันที่กรองตามวันที่ของเที่ยว · ใบที่ยังไม่มีวันที่เที่ยวใช้วันที่วางแผนส่งเป็นวันสำรอง
+      </p>
+
       {error && <ErrorBox message={error} onRetry={() => void load()} />}
 
       {rows === null ? (
@@ -145,6 +149,7 @@ export function PickingListReport({ range }: { range: { from: string; to: string
                       <th>วันที่วางแผนส่ง</th>
                       <th>เที่ยว</th>
                       <th>วันที่ของเที่ยว</th>
+                      <th>ที่มาวันกรอง</th>
                       <th>สถานะใบ</th>
                       <th>Customer Name</th>
                       <th>Ship To Name</th>
@@ -163,7 +168,8 @@ export function PickingListReport({ range }: { range: { from: string; to: string
                         <td>{r.plType || <span className="text-muted">—</span>}</td>
                         <td>{r.planDeliveryDate}</td>
                         <td>{r.tripNo || <span className="text-muted">ยังไม่มีเที่ยว</span>}</td>
-                        <td>{r.tripNo ? r.tripDate : <span className="text-muted">—</span>}</td>
+                        <td>{r.tripDate || <span className="text-muted">—</span>}</td>
+                        <td>{r.tripDate ? 'วันที่เที่ยว' : 'วันที่วางแผนส่ง (สำรอง)'}</td>
                         <td>{r.plStatus}</td>
                         <td>{r.dealerName || <span className="text-muted">—</span>}</td>
                         <td>{r.shipToName || <span className="text-muted">—</span>}</td>

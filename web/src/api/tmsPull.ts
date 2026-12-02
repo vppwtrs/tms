@@ -287,6 +287,75 @@ export async function pullPickingLists(
   }
 }
 
+/** รายงาน Picking List: เที่ยวใช้วันของเที่ยว ส่วนใบที่ยังไม่มีวันเที่ยวใช้วันวางแผนส่ง */
+export async function pullPickingListsForReport(
+  opts: { from: string; to: string; warehouse: Warehouse; statuses?: PlStatus[] },
+  onProgress?: (msg: string) => void,
+): Promise<PullResult> {
+  const keep = new Set<string>(opts.statuses ?? [])
+  const guid = await warehouseGuid(opts.warehouse)
+
+  /* เส้น Trip เรียงตาม orderDate จึงอ่านถึงวันเริ่มต้นได้ครบ แม้วันวางแผนส่ง
+     ของใบจะอยู่นอกช่วงที่เลือก */
+  const tripScan = await tmsOp<{ items: unknown[]; complete: boolean }>('scanTrips', {
+    guid, from: opts.from, maxPages: 60,
+  })
+  if (!tripScan.complete) throw new Error('อ่าน Trip จาก TMS ไม่ครบ กรุณาเลือกช่วงวันที่สั้นลงแล้วลองอีกครั้ง')
+  const trips = tripScan.items.map(toTripHeader).filter((t) => {
+    const d = day(t.orderDate)
+    return d >= opts.from && d <= opts.to
+  })
+  onProgress?.(`พบ ${trips.length} เที่ยว · กำลังอ่านใบในเที่ยว`)
+
+  const detailed = new Map<string, PlHeader[]>()
+  const withId = trips.filter((t) => t.id)
+  for (let i = 0; i < withId.length; i += 60) {
+    const batch = withId.slice(i, i + 60)
+    const result = await tmsOp<{ lists: Array<{ id: string; items: PlHeader[] }> }>(
+      'scanTripPickingLists', { ids: batch.map((t) => t.id) },
+    )
+    for (const list of result.lists) detailed.set(list.id, list.items)
+  }
+
+  const byNo = new Map<string, PlHeader>()
+  for (const trip of trips) {
+    const embedded = new Map((trip.pickingLists ?? []).map((h) => [s(h.pickingListNo), h]))
+    const items = (trip.id && detailed.get(trip.id)?.length)
+      ? detailed.get(trip.id)! : (trip.pickingLists ?? [])
+    for (const item of items) {
+      const no = s(item.pickingListNo)
+      if (!no) continue
+      const h = { ...embedded.get(no), ...item, orderDate: trip.orderDate, tripNo: trip.tripNo }
+      if (keep.size && !keep.has(s(h.status))) continue
+      byNo.set(no, h)
+    }
+  }
+
+  /* ใบที่ไม่มีวันเที่ยวค้นด้วยวันวางแผนส่ง เพื่อให้ยังเรียกได้ในช่วงเดียวกัน */
+  const planScan = await tmsOp<{ items: PlHeader[]; complete: boolean }>('scanPickingLists', {
+    warehouse: opts.warehouse.code, from: opts.from, maxPages: PL_MAX_PAGES,
+  })
+  if (!planScan.complete) throw new Error('อ่าน Picking List จาก TMS ไม่ครบ กรุณาเลือกช่วงวันที่สั้นลงแล้วลองอีกครั้ง')
+  for (const h of planScan.items) {
+    const planDate = day(h.planDeliveryDate)
+    const effectiveDate = day(h.orderDate) || planDate
+    if (!effectiveDate || effectiveDate < opts.from || effectiveDate > opts.to) continue
+    if (keep.size && !keep.has(s(h.status))) continue
+    const no = s(h.pickingListNo)
+    if (no && !byNo.has(no)) byNo.set(no, h)
+  }
+
+  const headers = [...byNo.values()]
+  onProgress?.(`พบ ${trips.length} เที่ยว · ${headers.length} PL (รวมใบที่ยังไม่มีวันเที่ยว)`)
+  return {
+    rows: plRowsOf(headers),
+    pickingLists: headers.length,
+    trips: new Set(headers.map((h) => s(h.tripNo)).filter(Boolean)).size,
+    scanned: planScan.items.length + [...detailed.values()].reduce((n, list) => n + list.length, 0),
+    missingItems: headers.filter((h) => !(h.details ?? []).length).length,
+  }
+}
+
 /* คีย์ของช่องจำนวนใน payload ของ TMS ที่เจอแล้วแต่ยังไม่มีในรายชื่อที่อ่านอยู่
    เก็บไว้เพื่อ "บอกว่าไม่รู้" บนหน้าจอ แทนที่จะเงียบแล้วบันทึกเป็น 0
    ซึ่งเป็นอาการที่เพิ่งกินเวลาไล่หาไปหนึ่งรอบ */
