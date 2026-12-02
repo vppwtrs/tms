@@ -16,7 +16,7 @@ import type { MyJob, MyJobOrder } from '../types'
 import { groupStops, jobTripNo, type StopGroup } from '../utils/stops'
 import { activeJob, autoOpenJob, doneJobs, dutyVehicle, filterHistory, groupHistory, liveJobs, presetRange } from '../utils/jobs'
 import type { HistoryRange } from '../utils/jobs'
-import { closingJobs, finishGate, parseKm, podGapsOf, podRowsOf, tollFor } from '../utils/driverActions'
+import { acceptedByMe, closingJobs, finishGate, parseKm, podGapsOf, podRowsOf, tollFor } from '../utils/driverActions'
 import { CANCEL_STOP_REASONS, TRIP_STATUS_LABEL } from '../utils/constants'
 import { fmtDate, fmtDateTime, fmtLongToday, fmtTime } from '../utils/format'
 import { applyThemePref, getThemePref, type ThemePref } from '../utils/theme'
@@ -229,7 +229,7 @@ export default function CloudMyJobs(): React.JSX.Element {
   /* ขากลับคลังก็ยังต้องตามตำแหน่ง — เที่ยวยังไม่จบจนกว่ารถจะถึงคลัง
      ถ้าหยุดตรงร้านสุดท้าย เส้นทางกลับจะหายไปจากระบบทั้งท่อนเหมือนเดิม */
   const tracked = live.find(
-    (j) => (j.status === 'in_progress' || j.status === 'returning') && (j.my_accepted_at ?? j.accepted_at),
+    (j) => (j.status === 'in_progress' || j.status === 'returning') && acceptedByMe(j),
   ) ?? null
   const tracking = useTripTracking(
     tracked?.id ?? null,
@@ -761,7 +761,7 @@ export default function CloudMyJobs(): React.JSX.Element {
             job={active}
             onBack={() => setActiveId(-1)}
             backLabel={`เที่ยวทั้งหมด${live.length > 1 ? ` (${live.length})` : ''}`}
-            trackNote={(active.my_accepted_at ?? active.accepted_at) ? {
+            trackNote={acceptedByMe(active) ? {
               on: tracking.state === 'on',
               text: tracking.state === 'on'
                 ? (tracking.backgroundCapable ? 'บันทึกเส้นทาง'

@@ -127,3 +127,15 @@ export function tollFor(
   const n = Number(amount.replace(/[^0-9.]/g, ''))
   return Number.isFinite(n) ? n : 0
 }
+
+/**
+ * "ฉัน" รับเที่ยวนี้แล้วหรือยัง — ใช้ตัดสินว่าจะตามตำแหน่งไหม
+ * trips.accepted_at ถูกตั้งเมื่อลูกเรือคนใดคนหนึ่งรับ จึงใช้แทนของ "ฉัน" ไม่ได้
+ * ยกเว้นเที่ยวเก่าที่ไม่มีแถว trip_drivers (ไม่มีลูกเรือ และฉันเป็นคนขับหลัก)
+ */
+export function acceptedByMe(
+  j: Pick<MyJob, 'my_accepted_at' | 'accepted_at' | 'is_primary' | 'driver_count'>,
+): boolean {
+  if (j.my_accepted_at) return true
+  return !!j.accepted_at && j.is_primary === true && (j.driver_count ?? 0) === 0
+}
