@@ -1,0 +1,8 @@
+# Supabase CLI config — only what this repo needs checked in.
+# Other functions keep the CLI default (verify_jwt = true).
+project_id = "tms"
+
+# Called by pg_cron/pg_net with its own bearer (TMS_AUTO_PULL_CRON_SECRET), not a user JWT.
+# The function itself rejects any request without that bearer (401).
+[functions.tms-auto-pull]
+verify_jwt = false

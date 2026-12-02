@@ -557,6 +557,17 @@ export interface Database {
       }
       tms_pull_coverage: { Args: { p_hours?: number }; Returns: unknown }
       admin_set_role_permission: { Args: { p_role: UserRole; p_permission: string; p_allowed: boolean; p_reason?: string | null }; Returns: void }
+      /* tms-auto-pull: บัญชี TMS กลาง (migration 20261202100000) — admin เท่านั้น ไม่มี RPC ใดคืนรหัสกลับ */
+      admin_set_tms_credential: { Args: { p_username: string; p_password: string }; Returns: void }
+      admin_clear_tms_credential: { Args: Record<string, never>; Returns: void }
+      admin_tms_credential_status: {
+        Args: Record<string, never>
+        Returns: {
+          configured: boolean; set_by: number | null; set_by_name: string | null; set_at: string | null
+          cleared_at: string | null; last_run_started_at: string | null; last_run_ok: boolean | null
+          last_run_error: string | null
+        }[]
+      }
     }
     Enums: Gen['public']['Enums']
     CompositeTypes: Gen['public']['CompositeTypes']

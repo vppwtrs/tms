@@ -5,6 +5,7 @@ import { PermissionAuditPanel, RolePermissionsPanel } from './CloudPermissionGro
 import { listUsers, approveUser, revokeUser, updateUserRole, listPermissionCatalog, listRolePermissions, listUserPermissionOverrides, saveUserPermission, resetUserPermissions, seedRolePermissionPresets } from '../api/users'
 import { createUser, resetPassword, deleteUserAccount, driversWithoutAccount, type NewAccount } from '../api/adminUsers'
 import { ChangePasswordModal } from '../components/ChangePasswordModal'
+import { TmsCredentialCard } from '../components/TmsCredentialCard'
 import type { PermissionMode, UserRow, UserRole } from '../types/database'
 import { sectionedPermissions } from '../utils/permissions'
 import { fmtDateTime } from '../utils/format'
@@ -326,6 +327,8 @@ export default function CloudUsers(): React.JSX.Element {
         <Button variant="outline" loading={presetBusy} onClick={() => void seedPresets()}>ตั้งค่ากลุ่มมาตรฐาน</Button>
         <Button onClick={() => setCreateOpen(true)}>สร้างบัญชีผู้ใช้</Button>
       </div>
+
+      <TmsCredentialCard />
 
       <ChangePasswordModal
         open={selfPasswordOpen}
