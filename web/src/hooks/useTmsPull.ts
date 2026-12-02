@@ -55,7 +55,10 @@ export interface TmsPullEngine {
   cycle: (mode: 'poll' | 'range') => Promise<void>
 }
 
-export function useTmsPull(): TmsPullEngine {
+export function useTmsPull(opts: { suspendPoll?: boolean } = {}): TmsPullEngine {
+  /* true = เซิร์ฟเวอร์ดึงอัตโนมัติอยู่และปกติ — หยุดรอบเฝ้าสถานะของเบราว์เซอร์ กันดึงซ้ำสองทาง
+     (รอบที่คนกดเองยังทำงานได้) */
+  const suspendPoll = opts.suspendPoll === true
   const [warehouses, setWarehouses] = useState<Warehouse[]>([])
   /* เปิดหน้ามาตั้งไว้ที่ "วันนี้" — งานที่คนจัดรถทำอยู่คือของวันนี้เกือบทุกครั้ง
      ค่าเดิม -90 ถึง +14 วันลากเที่ยวเก่าเป็นพันมาทุกครั้งที่กด ช้าและไปกินทรัพยากร TMS
@@ -274,11 +277,11 @@ export function useTmsPull(): TmsPullEngine {
   }, [])
 
   useEffect(() => {
-    if (!auto || !warehouses.length) return
+    if (!auto || suspendPoll || !warehouses.length) return
     void cycle('poll')
     const t = setInterval(() => void cycle('poll'), POLL_MS)
     return () => clearInterval(t)
-  }, [auto, warehouses, cycle])
+  }, [auto, suspendPoll, warehouses, cycle])
 
 
   return {
