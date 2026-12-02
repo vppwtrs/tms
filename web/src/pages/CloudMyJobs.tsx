@@ -200,7 +200,7 @@ export default function CloudMyJobs(): React.JSX.Element {
   const today = (): string => new Date().toLocaleDateString('sv-SE')
 
   /* งานใหม่ที่ยังไม่ได้กดรับ — ตัวเลขบนแท็บมีไว้ตอบว่า "มีอะไรรอฉันอยู่ไหม" โดยไม่ต้องเปิดดู */
-  const unread = live.filter((j) => !(j.my_accepted_at ?? j.accepted_at)).length
+  const unread = live.filter((j) => !acceptedByMe(j)).length
   /* เที่ยวอื่นที่ยังไม่จบ — รถกลับเข้าคลังครั้งเดียว ไม่ใช่ครั้งละเที่ยว
      นับงานที่ยังไม่ได้กดรับด้วย เพราะคนวางแผนจ่ายมาแล้ว มันคืองานของวันนี้ที่ยังไม่ได้วิ่ง
      ไม่ใช่ข้อเสนอที่ปฏิเสธได้ — กดจบงานทั้งที่ยังมีของบนรถคือรถถูกนับว่าว่างผิด
@@ -798,11 +798,11 @@ export default function CloudMyJobs(): React.JSX.Element {
           {unread > 0 && (
             <p className="dv-banner"><span className="dv-chip is-info">งานใหม่ {unread}</span> ฝ่ายวางแผนมอบเที่ยวให้คุณ กดรับงานก่อนออกเดินทาง</p>
           )}
-          {live.some((j) => !(j.my_accepted_at ?? j.accepted_at)) && <p className="dv-label jl-new">งานใหม่ รอรับ</p>}
-          {live.some((j) => j.my_accepted_at ?? j.accepted_at) && <p className="dv-label jl-next">ถัดไปวันนี้</p>}
+          {live.some((j) => !acceptedByMe(j)) && <p className="dv-label jl-new">งานใหม่ รอรับ</p>}
+          {live.some((j) => acceptedByMe(j)) && <p className="dv-label jl-next">ถัดไปวันนี้</p>}
           {live.map((job) => {
             const delivered = job.orders.filter((o) => o.status === 'delivered').length
-            const mine = job.my_accepted_at ?? job.accepted_at
+            const mine = acceptedByMe(job)
             const jobStops = groupStops(job.orders)
             const firstStop = jobStops[0]
             const crew = job.driver_count ?? 1

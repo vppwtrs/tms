@@ -6,6 +6,7 @@ import { fmtTime } from '../../utils/format'
 import { groupStops, jobTripNo, type StopGroup } from '../../utils/stops'
 import type { MyJob, MyJobOrder } from '../../types'
 import { logCheckpoint } from '../../utils/checkpoints'
+import { acceptedByMe } from '../../utils/driverActions'
 import BreakFlow from './BreakFlow'
 import '../../styles/driver-trip.css'
 
@@ -212,7 +213,7 @@ export function JobFocus({
   const settled = delivered + cancelledStops
   const active = job.status !== 'completed' && job.status !== 'cancelled'
   /* ประตูเป็นของ "ฉัน" ไม่ใช่ของเที่ยว — คนขับหลักรับแล้วไม่ได้แปลว่าผู้ช่วยรับแล้ว */
-  const mineAccepted = job.my_accepted_at ?? job.accepted_at
+  const mineAccepted = acceptedByMe(job)
   const waiting = active && !mineAccepted && onReportIssue !== undefined
   /* ปิดเที่ยวได้เฉพาะคนขับหลัก — ผู้ช่วยยังปิดจุดส่งและเก็บ POD ได้ตามปกติ */
   const canClose = job.is_primary !== false

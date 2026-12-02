@@ -1,4 +1,5 @@
 import type { MyJob } from '../types'
+import { acceptedByMe } from './driverActions'
 import { daysAgoIso, fmtDate, todayIso } from './format'
 
 /**
@@ -61,7 +62,7 @@ export function groupHistory(done: MyJob[]): HistoryGroup[] {
  * คนขับคนเดียวอาจถือหลายเที่ยวคนละคัน แต่คันที่กำลังขับอยู่มีคันเดียว
  */
 export function dutyVehicle(live: MyJob[]): { id: number; plate: string } | null {
-  const accepted = live.filter((j) => j.my_accepted_at ?? j.accepted_at)
+  const accepted = live.filter((j) => acceptedByMe(j))
   const j = accepted.find((x) => x.status === 'in_progress') ?? accepted[0] ?? live[0]
   return j ? { id: j.vehicle_id, plate: j.vehicle_plate } : null
 }
@@ -84,7 +85,7 @@ export const activeJob = (live: MyJob[], activeId: number | null): MyJob | null 
  */
 export function autoOpenJob(live: MyJob[], activeId: number | null): MyJob | null {
   if (activeId !== null) return null
-  return live.find((j) => j.status === 'in_progress' && (j.my_accepted_at ?? j.accepted_at)) ?? null
+  return live.find((j) => j.status === 'in_progress' && acceptedByMe(j)) ?? null
 }
 
 /* ---------- ตัวกรองวันที่ของหน้าประวัติ ---------- */

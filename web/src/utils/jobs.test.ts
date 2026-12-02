@@ -114,14 +114,14 @@ describe('groupHistory — ประวัติจัดกลุ่มตา�
 describe('dutyVehicle — คันที่ต้องถามเลขไมล์', () => {
   it('เลือกคันของเที่ยวที่กำลังวิ่ง แม้จะรับเที่ยวอื่นไว้ก่อน', () => {
     const v = dutyVehicle([
-      job({ status: 'planned', accepted_at: '2026-08-27T07:00:00Z', vehicle_id: 10, vehicle_plate: 'รอ' }),
-      job({ status: 'in_progress', accepted_at: '2026-08-27T08:00:00Z', vehicle_id: 20, vehicle_plate: 'วิ่ง' }),
+      job({ status: 'planned', my_accepted_at: '2026-08-27T07:00:00Z', vehicle_id: 10, vehicle_plate: 'รอ' }),
+      job({ status: 'in_progress', my_accepted_at: '2026-08-27T08:00:00Z', vehicle_id: 20, vehicle_plate: 'วิ่ง' }),
     ])
     expect(v).toEqual({ id: 20, plate: 'วิ่ง' })
   })
 
   it('ยังไม่ออกรถก็เอาคันของเที่ยวที่รับไว้', () => {
-    const v = dutyVehicle([job({ accepted_at: '2026-08-27T07:00:00Z', vehicle_id: 10, vehicle_plate: 'รับแล้ว' })])
+    const v = dutyVehicle([job({ my_accepted_at: '2026-08-27T07:00:00Z', vehicle_id: 10, vehicle_plate: 'รับแล้ว' })])
     expect(v?.plate).toBe('รับแล้ว')
   })
 
@@ -156,12 +156,12 @@ describe('activeJob / autoOpenJob — เที่ยวที่เปิดอ
   })
 
   it('เปิดแอปมาแล้วรถวิ่งค้างอยู่ = เด้งเข้าเที่ยวนั้น', () => {
-    const running = job({ status: 'in_progress', accepted_at: '2026-08-27T08:00:00Z' })
+    const running = job({ status: 'in_progress', my_accepted_at: '2026-08-27T08:00:00Z' })
     expect(autoOpenJob([job(), running], null)?.id).toBe(running.id)
   })
 
   it('เที่ยวที่วางแผนไว้ไม่เด้ง — ยังไม่ออกรถ ยังไม่มีอะไรค้างให้กลับไปหา', () => {
-    expect(autoOpenJob([job({ status: 'planned', accepted_at: '2026-08-27T08:00:00Z' })], null)).toBeNull()
+    expect(autoOpenJob([job({ status: 'planned', my_accepted_at: '2026-08-27T08:00:00Z' })], null)).toBeNull()
   })
 
   it('กำลังวิ่งแต่ยังไม่มีใครรับ ก็ยังไม่เด้ง', () => {
@@ -171,7 +171,7 @@ describe('activeJob / autoOpenJob — เที่ยวที่เปิดอ
   /* กติกาข้อที่สำคัญที่สุดของฟังก์ชันนี้: คนขับที่กดถอยออกมาดูรายการ ต้องไม่ถูกลาก
      กลับเข้าเที่ยวเดิมทันที ซึ่งจากฝั่งคนใช้แล้วดูเหมือนปุ่มถอยเสีย */
   it('เลือกอะไรไว้แล้ว (รวมทั้ง -1 ที่แปลว่ากดถอย) ต้องไม่เด้งซ้ำ', () => {
-    const running = job({ status: 'in_progress', accepted_at: '2026-08-27T08:00:00Z' })
+    const running = job({ status: 'in_progress', my_accepted_at: '2026-08-27T08:00:00Z' })
     expect(autoOpenJob([running], -1)).toBeNull()
     expect(autoOpenJob([running], running.id)).toBeNull()
   })
@@ -195,5 +195,12 @@ describe('ตัวกรองวันที่ของประวัติ'
     ]
     expect(filterHistory(list, presetRange('7d', now)).map((j) => j.id)).toEqual([2, 3])
     expect(filterHistory(list, presetRange('all', now))).toHaveLength(4)
+  })
+})
+
+describe('acceptedByMe ใน dutyVehicle/autoOpenJob — ผู้ช่วยที่ยังไม่รับ', () => {
+  it('เที่ยวที่หัวหน้ารับแล้วแต่ผู้ช่วยยังไม่รับ ไม่เด้งเข้าเอง', () => {
+    const j = job({ status: 'in_progress', accepted_at: '2026-08-27T08:00:00Z', is_primary: false, driver_count: 2 })
+    expect(autoOpenJob([j], null)).toBeNull()
   })
 })
