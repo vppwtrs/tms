@@ -67,7 +67,7 @@ function warehouseCode(value: unknown): string {
   return (matched?.[0] ?? text).toUpperCase()
 }
 
-function toWarehouse(item: unknown): Warehouse {
+export function toWarehouse(item: unknown): Warehouse {
   /* **แต่ละรายการเป็นสตริงเปล่า ๆ ก็ได้** — บาง build ของ TMS ส่ง ["KM23-CW-01", ...]
      ไม่ใช่ object ตอนย้ายจาก extractor เข้าแอปเผลอตัดเคสนี้ทิ้ง ผลคือช่องเลือกคลัง
      ว่างเปล่าโดยไม่มี error ขึ้นเลย เพราะ map ได้ code เป็น '' แล้วโดน filter ออกหมด */
@@ -82,7 +82,7 @@ function toWarehouse(item: unknown): Warehouse {
   }
 }
 
-function unwrap(raw: unknown): unknown[] {
+export function unwrap(raw: unknown): unknown[] {
   if (Array.isArray(raw)) return raw
   const o = (raw ?? {}) as { data?: unknown[] | { items?: unknown[]; data?: unknown[] }; items?: unknown[] }
   if (Array.isArray(o.items)) return o.items
@@ -613,7 +613,7 @@ interface TripHeader {
 /* ชื่อคอลัมน์ที่เห็นบนหน้า Trip ไม่ได้ตรงกับ JSON ทุก build ของ TMS
    normalize ตรงนี้ให้เหลือรูปเดียวก่อนกรอง/ส่งฐานข้อมูล จะได้ไม่เกิดกรณี
    หน้า Trip มีข้อมูลแต่ client อ่าน orderDate/carrierName เป็นค่าว่างทั้งหมด */
-function toTripHeader(item: unknown): TripHeader {
+export function toTripHeader(item: unknown): TripHeader {
   const t = (item ?? {}) as Record<string, unknown>
   const carrier = (t.carrier ?? {}) as Record<string, unknown>
   const driver = (t.driver ?? {}) as Record<string, unknown>
