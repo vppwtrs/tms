@@ -7,6 +7,7 @@ import {
 } from '../api/myjobs'
 import { useRealtime } from '../hooks/useRealtime'
 import { useScreenWakeLock } from '../hooks/useScreenWakeLock'
+import { useTripTracking } from '../hooks/useTripTracking'
 import { usePullToRefresh } from '../hooks/usePullToRefresh'
 import { useOdometer } from '../hooks/useOdometer'
 import { useCloudAuth } from '../context/CloudAuthContext'
@@ -15,7 +16,7 @@ import type { MyJob, MyJobOrder } from '../types'
 import { groupStops, jobTripNo, type StopGroup } from '../utils/stops'
 import { activeJob, autoOpenJob, doneJobs, dutyVehicle, filterHistory, groupHistory, liveJobs, presetRange } from '../utils/jobs'
 import type { HistoryRange } from '../utils/jobs'
-import { closingJobs, finishGate, parseKm, podGapsOf, podRowsOf, tollFor } from '../utils/driverActions'
+import { acceptedByMe, closingJobs, finishGate, parseKm, podGapsOf, podRowsOf, tollFor } from '../utils/driverActions'
 import { CANCEL_STOP_REASONS, TRIP_STATUS_LABEL } from '../utils/constants'
 import { fmtDate, fmtDateTime, fmtLongToday, fmtTime } from '../utils/format'
 import { applyThemePref, getThemePref, type ThemePref } from '../utils/theme'
@@ -228,14 +229,18 @@ export default function CloudMyJobs(): React.JSX.Element {
   /* ขากลับคลังก็ยังต้องตามตำแหน่ง — เที่ยวยังไม่จบจนกว่ารถจะถึงคลัง
      ถ้าหยุดตรงร้านสุดท้าย เส้นทางกลับจะหายไปจากระบบทั้งท่อนเหมือนเดิม */
   const tracked = live.find(
-    (j) => (j.status === 'in_progress' || j.status === 'returning') && (j.my_accepted_at ?? j.accepted_at),
+    (j) => (j.status === 'in_progress' || j.status === 'returning') && acceptedByMe(j),
   ) ?? null
-  /* GPS เก็บเฉพาะจุดเช็กพอยต์ (JobFocus เรียก logCheckpoint) — ไม่ตามตำแหน่งแบบต่อเนื่องแล้ว */
+  const tracking = useTripTracking(
+    tracked?.id ?? null,
+    /* ของ "ฉัน" ไม่ใช่ของเที่ยว — ผู้ช่วยที่ยังไม่กดรับไม่ควรถูกตามตำแหน่ง */
+    tracked !== null,
+  )
   /* กันจอดับเองระหว่างวิ่ง — ตำแหน่งหยุดส่งทันทีที่จอดับ และช่องว่างที่เคยเห็น
      บนแผนที่คือจอดับเองเพราะคนขับไม่ได้แตะมือถือ ไม่ใช่เขาตั้งใจปิดแอป
      ในแอป native ไม่ต้องฝืนจอแล้ว พิกัดเดินต่อเองขณะจอดับ การกันจอดับตรงนั้น
      เหลือแค่ผลข้างเคียงคือแบตหมดเร็ว */
-  useScreenWakeLock(tracked !== null)
+  const screenAwake = useScreenWakeLock(tracked !== null && !tracking.backgroundCapable)
 
   /* ขอสิทธิ์ตำแหน่งก่อนรับงาน ไม่ใช่หลังจากนั้น — งานที่รับแล้วแต่ตามไม่ได้
      ทำให้คนวางแผนตอบลูกค้าไม่ได้ทั้งวัน ปฏิเสธได้ แต่ต้องรู้ตัวว่ากำลังปฏิเสธอะไร */
@@ -756,6 +761,15 @@ export default function CloudMyJobs(): React.JSX.Element {
             job={active}
             onBack={() => setActiveId(-1)}
             backLabel={`เที่ยวทั้งหมด${live.length > 1 ? ` (${live.length})` : ''}`}
+            trackNote={acceptedByMe(active) ? {
+              on: tracking.state === 'on',
+              text: tracking.state === 'on'
+                ? (tracking.backgroundCapable ? 'บันทึกเส้นทาง'
+                  : screenAwake ? 'บันทึกเส้นทาง · จอไม่ดับ' : 'บันทึกเส้นทาง · เปิดค้างไว้')
+                : tracking.state === 'denied' ? 'ไม่ได้สิทธิ์ตำแหน่ง'
+                : tracking.state === 'unsupported' ? 'ระบุตำแหน่งไม่ได้'
+                : 'กำลังขอตำแหน่ง…',
+            } : undefined}
             busy={busy === active.id}
             deliveringKey={delivering}
             canProgress={can('myjobs.progress')}

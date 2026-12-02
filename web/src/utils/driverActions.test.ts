@@ -225,3 +225,14 @@ describe('tollFor — ค่าทางด่วนไปลงที่เท�
     expect(tollFor(1, 1, true, 'บาท')).toBe(0)
   })
 })
+
+import { acceptedByMe } from './driverActions'
+describe('acceptedByMe', () => {
+  const base = { my_accepted_at: null, accepted_at: '2026-01-01', is_primary: false, driver_count: 2 }
+  it('assistant not accepted is false even if trip accepted', () => expect(acceptedByMe(base)).toBe(false))
+  it('own acceptance is true', () => expect(acceptedByMe({ ...base, my_accepted_at: 'x' })).toBe(true))
+  it('legacy trip without crew falls back to accepted_at', () =>
+    expect(acceptedByMe({ ...base, is_primary: true, driver_count: 0 })).toBe(true))
+  it('primary with crew rows does not fall back', () =>
+    expect(acceptedByMe({ ...base, is_primary: true, driver_count: 1 })).toBe(false))
+})
