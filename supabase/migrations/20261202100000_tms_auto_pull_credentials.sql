@@ -73,7 +73,8 @@ create policy tms_auto_pull_runs_admin_read on public.tms_auto_pull_runs
 -- Access to vault goes only through the security definer functions below (owned by postgres).
 revoke usage on schema vault from anon, authenticated;
 revoke all on all tables in schema vault from anon, authenticated;
-revoke all on all functions in schema vault from anon, authenticated;
+-- (removed: postgres does not own vault internal functions; schema usage revoke above already blocks them)
+-- revoke all on all functions in schema vault from anon, authenticated;
 
 -- 5) Admin RPCs ---------------------------------------------------------------
 
