@@ -568,6 +568,13 @@ export interface Database {
           last_run_error: string | null
         }[]
       }
+      tms_pull_status: {
+        Args: Record<string, never>
+        Returns: {
+          configured: boolean; last_run_at: string | null; last_run_ok: boolean | null
+          jobs_count: number | null; error_code: string | null
+        }[]
+      }
     }
     Enums: Gen['public']['Enums']
     CompositeTypes: Gen['public']['CompositeTypes']

@@ -86,6 +86,11 @@ const RUN_ERROR_LABEL: Record<string, string> = {
   cron_secret_missing: 'ยังไม่ได้ตั้ง cron secret ฝั่งเซิร์ฟเวอร์',
 }
 
+/** รหัสรอบดึง -> ข้อความไทย (รหัสที่ไม่รู้จักแสดงตามเดิม) */
+export function runErrorLabel(code: string | null): string {
+  return (code && RUN_ERROR_LABEL[code]) || code || 'ไม่ทราบสาเหตุ'
+}
+
 export function runResultText(s: Pick<TmsCredentialStatus, 'lastRunStartedAt' | 'lastRunOk' | 'lastRunError'>, fmt: (iso: string) => string): string {
   if (!s.lastRunStartedAt) return 'ยังไม่มีรอบดึงอัตโนมัติ'
   const when = fmt(s.lastRunStartedAt)

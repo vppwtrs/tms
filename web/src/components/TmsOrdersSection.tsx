@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useTmsPull } from '../hooks/useTmsPull'
 import { refreshOrderItemQty } from '../api/tms'
 import { useToast } from '../context/ToastContext'
@@ -6,6 +6,9 @@ import { Button, Drawer, Field, Input, Modal } from './ui'
 import { IconRefresh } from './icons'
 import { TmsTripsPanel } from './TmsTripsPanel'
 import { fmtDate, fmtDateTime } from '../utils/format'
+import { getTmsPullStatus, pullBanner, serverPullHealthy, type TmsPullStatus } from '../api/tmsPullStatus'
+
+const STATUS_POLL_MS = 60_000
 
 /**
  * งานจาก TMS บนหน้าออเดอร์ — แถบสถานะรอบดึง + ลิ้นชักเที่ยวรอนำเข้า
@@ -23,7 +26,20 @@ export function TmsOrdersSection({ open, onOpenChange, onPending, onChanged }: {
   onChanged: () => void
 }): React.JSX.Element {
   const { push } = useToast()
-  const pull = useTmsPull()
+  /* สถานะรอบดึงฝั่งเซิร์ฟเวอร์ (ทุก 5 นาทีโดยแอดมินตั้งรหัสบริษัทไว้) — อ่านซ้ำทุก ~60 วิตราบที่เปิดหน้า
+     undefined = ยังไม่โหลดครั้งแรก (พักรอบเบราว์เซอร์ไว้ก่อน กันยิงซ้ำ) · null = อ่านไม่ได้ ใช้รอบเบราว์เซอร์ตามเดิม */
+  const [srv, setSrv] = useState<TmsPullStatus | null | undefined>(undefined)
+  const loadSrv = useCallback(async (): Promise<void> => {
+    try { setSrv(await getTmsPullStatus()) } catch { setSrv(null) }
+  }, [])
+  useEffect(() => {
+    void loadSrv()
+    const t = setInterval(() => void loadSrv(), STATUS_POLL_MS)
+    return () => clearInterval(t)
+  }, [loadSrv])
+  const banner = pullBanner(srv ?? null)
+  const serverMode = banner.kind !== 'none'
+  const pull = useTmsPull({ suspendPoll: srv === undefined || serverPullHealthy(srv) })
   const [pullOpen, setPullOpen] = useState(false)
 
   const changedRef = useRef(onChanged)
@@ -40,6 +56,21 @@ export function TmsOrdersSection({ open, onOpenChange, onPending, onChanged }: {
     if (!pull.busy && pull.lastRun) changedRef.current()
   }, [pull.lastRun])
 
+  /* รอบเซิร์ฟเวอร์เดินเสร็จ (เวลารอบเปลี่ยน) หน้าออเดอร์ต้องโหลดรายการใหม่ */
+  const srvRunAt = srv?.lastRunAt ?? null
+  const srvSeen = useRef<string | null>(null)
+  useEffect(() => {
+    if (srvRunAt && srvSeen.current && srvSeen.current !== srvRunAt) changedRef.current()
+    srvSeen.current = srvRunAt
+  }, [srvRunAt])
+
+  /* รีเฟรช: ตั้งรหัสบริษัทแล้ว = เซิร์ฟเวอร์ดึงเองทุก 5 นาที (ไม่มีทางสั่งดึงจากเบราว์เซอร์ ไม่เปิดเผย cron secret)
+     จึงโหลดสถานะ+รายการออเดอร์ใหม่ · ยังไม่ตั้ง = รอบดึงรายคนเดิมเป็นทางสำรอง */
+  const refresh = (): void => {
+    if (serverMode) { void loadSrv(); onChanged(); return }
+    void pull.cycle('poll')
+  }
+
   /* ปุ่มที่กดแล้วเห็นผลทันที — ของเดิมซ่อมให้เงียบ ๆ ท้ายรอบดึง แล้วถ้าไม่ได้ผล
      ก็ไม่มีใครรู้ว่ามันทำงานหรือเปล่า ปุ่มนี้ตอบให้ชัดว่าแก้ไปกี่รายการ */
   const fixQty = async (): Promise<void> => {
@@ -54,7 +85,17 @@ export function TmsOrdersSection({ open, onOpenChange, onPending, onChanged }: {
     }
   }
 
-  const warn = pull.error !== null
+  const needsSession = pull.error !== null && /NO_TMS|ยังไม่ได้เชื่อมกับ TMS/.test(pull.error)
+  const warn = serverMode ? banner.kind === 'bad' : pull.error !== null
+  const mainText = serverMode
+    ? banner.text
+    : pull.error
+      ? pull.error
+      : pull.busy
+        ? 'กำลังดึงข้อมูลจาก TMS…'
+        : pull.lastRun
+          ? `ดึงจาก TMS ล่าสุด ${pull.lastRun}`
+          : 'กำลังเริ่มรอบดึงข้อมูล…'
 
   return (
     <>
@@ -65,17 +106,11 @@ export function TmsOrdersSection({ open, onOpenChange, onPending, onChanged }: {
       <div className={`tms-pullbar${warn ? ' is-warn' : ''}`} role={warn ? 'alert' : undefined}>
         <span className={`tms-pulldot${pull.busy ? ' is-busy' : ''}${warn ? ' is-warn' : ''}`} aria-hidden="true" />
         <button type="button" className="link-button tms-pulltext" onClick={() => setPullOpen(true)} title="ดูรายละเอียดการดึงข้อมูล">
-          {pull.error
-            ? pull.error
-            : pull.busy
-              ? 'กำลังดึงข้อมูลจาก TMS…'
-              : pull.lastRun
-                ? `ดึงจาก TMS ล่าสุด ${pull.lastRun}`
-                : 'กำลังเริ่มรอบดึงข้อมูล…'}
+          {mainText}
         </button>
         <div style={{ flex: 1 }} />
         <Button variant="ghost" size="sm" icon={<IconRefresh size={14} />}
-                onClick={() => void pull.cycle('poll')} disabled={pull.busy}>
+                onClick={refresh} disabled={serverMode ? false : pull.busy}>
           รีเฟรช
         </Button>
         <Button variant="ghost" size="sm" onClick={() => setPullOpen(true)}>
@@ -84,6 +119,13 @@ export function TmsOrdersSection({ open, onOpenChange, onPending, onChanged }: {
       </div>
 
       <Drawer open={open} onClose={() => onOpenChange(false)} title="งานจาก TMS">
+        {serverMode && pull.error && (
+          <div className="text-xs text-muted" style={{ marginBottom: 10 }}>
+            {needsSession
+              ? 'ฟังก์ชันรายคน (ดึงย้อนหลัง ฉลาก ใบส่งของ รายงาน) ต้องเข้าสู่ระบบ TMS ใหม่หนึ่งครั้ง'
+              : pull.error}
+          </div>
+        )}
         <TmsTripsPanel pull={pull} onChanged={onChanged} />
       </Drawer>
 
@@ -102,8 +144,17 @@ export function TmsOrdersSection({ open, onOpenChange, onPending, onChanged }: {
       <Modal open={pullOpen} onClose={() => setPullOpen(false)} title="การดึงข้อมูลจาก TMS">
         <div style={{ display: 'grid', gap: 14 }}>
           <div className="text-xs text-muted">
-            ระบบดึงเที่ยวของวันนี้ให้เองทุก 5 นาทีตราบที่เปิดหน้าออเดอร์ค้างไว้ ({pull.warehouses.length} คลัง)
+            {serverMode
+              ? 'เซิร์ฟเวอร์ดึงเที่ยวของวันนี้ให้เองทุก 5 นาที ไม่ต้องเปิดหน้านี้ค้างไว้'
+              : `ระบบดึงเที่ยวของวันนี้ให้เองทุก 5 นาทีตราบที่เปิดหน้าออเดอร์ค้างไว้ (${pull.warehouses.length} คลัง)`}
           </div>
+          {serverMode && pull.error && (
+            <div className="text-xs text-muted">
+              {needsSession
+                ? 'ดึงย้อนหลัง ฉลาก ใบส่งของ และรายงาน ต้องใช้บัญชี TMS ของคุณเอง — เข้าสู่ระบบ TMS ใหม่หนึ่งครั้งที่หน้าล็อกอิน'
+                : pull.error}
+            </div>
+          )}
 
           <label style={{ display: 'flex', gap: 9, alignItems: 'center', fontSize: 13 }}>
             <input type="checkbox" checked={pull.auto} onChange={(e) => pull.setAuto(e.target.checked)} />
