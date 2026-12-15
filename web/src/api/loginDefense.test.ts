@@ -88,3 +88,10 @@ describe('tarpit / pad / memgate / config', () => {
     expect(ip24('::1')).toBe('::1')
   })
 })
+
+describe('trust never hurts real drivers', () => {
+  it('trusted + allowlisted-style pass under heavy attack on same IP', () => {
+    const d = decide(sig, st({ ip_fails: 100, user_fails: 50, g_fails_1m: 500, ip_users: 40 }), on, true)
+    expect(d).toMatchObject({ route: 'pass', score: 0, delayMs: 0 })
+  })
+})

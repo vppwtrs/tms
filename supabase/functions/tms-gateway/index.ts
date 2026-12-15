@@ -412,6 +412,22 @@ const logEvent = (
 
 /* ตอบล้มเหลวแบบเดียวกันหมด (ชื่อผิด/รหัสผิด/หน่วง/กับดัก) และรอให้ครบเวลาขั้นต่ำ
    คนร้ายจึงแยกไม่ออกว่าบัญชีไหนมีจริงจากข้อความหรือเวลาตอบ */
+const TURNSTILE_SECRET = Deno.env.get('TURNSTILE_SECRET') ?? ''
+
+/* Cloudflare Turnstile: ตรวจ token ฝั่งเซิร์ฟเวอร์; secret อยู่ใน Supabase secrets เท่านั้น */
+async function verifyTurnstile(token: string, ip: string): Promise<boolean> {
+  try {
+    const r = await fetch('https://challenges.cloudflare.com/turnstile/v0/siteverify', {
+      method: 'POST',
+      body: new URLSearchParams({ secret: TURNSTILE_SECRET, response: token, remoteip: ip }),
+    })
+    const j = await r.json()
+    return j?.success === true
+  } catch {
+    return false
+  }
+}
+
 async function failUniform(
   json: ReturnType<typeof reply>, startedAt: number, cfg: DefenseConfig,
 ): Promise<Response> {
@@ -435,6 +451,8 @@ async function handleAuth(req: Request, cors: Record<string, string>): Promise<R
   const uname = username.toLowerCase().trim()
   const cfg = await loadConfig(sb)
   let decisionDelayMs = 0
+  let trustDev = ''
+  const defenseOn = !cfg.defense_off
 
   if (cfg.defense_off) {
     /* สวิตช์ปิดฉุกเฉิน: กลับไปใช้ตัวนับเดิม (IP 30 / user 8) */
@@ -461,9 +479,20 @@ async function handleAuth(req: Request, cors: Record<string, string>): Promise<R
       stats = { ...EMPTY_STATS, ...(statsRaw as Partial<Stats>) }
     }
 
+    /* เชื่อใจ = เคยเข้าสำเร็จจากเครื่อง/IP นี้ หรือ IP อยู่ในรายการยกเว้น (คลัง/ออฟฟิศ)
+       ตัวนับพังแล้วถามเชื่อใจไม่ได้ = ไม่เชื่อใจ (แต่ไม่ถูกบล็อกตาย เพราะ memGate หยาบ) */
+    const dev = typeof (body as { dev?: unknown }).dev === 'string' ? (body as { dev: string }).dev.slice(0, 64) : ''
+    trustDev = dev
+    let trusted = cfg.allow_ips.includes(ip)
+    if (!trusted) {
+      try {
+        const { data: t } = await sb.rpc('login_is_trusted', { p_user: uname, p_ip: ip, p_dev: dev })
+        trusted = t === true
+      } catch { /* ไม่เชื่อใจ */ }
+    }
     const d = decide(
       { honeytoken: false, honeypotFilled: !!(body as { hp?: unknown }).hp, ua: req.headers.get('user-agent') ?? '' },
-      stats, cfg, false,
+      stats, cfg, trusted,
     )
     if ((body as { hp?: unknown }).hp) logEvent(sb, 'honeypot', ip, uname)
     if (d.def && !stats.def_on_30m) logEvent(sb, 'defense_on', ip, null, { g: stats.g_fails_1m })
@@ -472,6 +501,21 @@ async function handleAuth(req: Request, cors: Record<string, string>): Promise<R
       return json({ error: 'พยายามเข้าสู่ระบบบ่อยเกินไป — รอสัก 15 นาทีแล้วลองใหม่' }, 429)
     }
     decisionDelayMs = d.delayMs
+    if (d.route === 'captcha') {
+      if (cfg.turnstile_enabled && TURNSTILE_SECRET) {
+        const cap = (body as { cap?: unknown }).cap
+        if (typeof cap !== 'string' || !cap) {
+          return json({ error: 'ต้องยืนยันตัวตนเพิ่มเติม', code: 'CAPTCHA_REQUIRED' }, 428)
+        }
+        if (!(await verifyTurnstile(cap, ip))) {
+          logEvent(sb, 'cap_fail', ip, uname)
+          return await failUniform(json, startedAt, cfg)
+        }
+      } else {
+        /* ยังไม่มี CAPTCHA (รอคีย์จากบอส): ชะลอแทน ไม่บล็อกตาย */
+        decisionDelayMs = Math.max(decisionDelayMs, Math.min(cfg.tarpit_max_s, 4) * 1000)
+      }
+    }
     if (d.route === 'decoy') {
       /* P4 ต่อเกมปลอมที่นี่; ตอนนี้ตอบล้มเหลวแบบเดียวกันหลังหน่วง */
       await sleep(decisionDelayMs)
@@ -617,6 +661,10 @@ async function handleAuth(req: Request, cors: Record<string, string>): Promise<R
     }),
   ])
   if (keepErr) return json({ error: 'เก็บการเชื่อมต่อ TMS ไม่สำเร็จ' }, 500)
+
+  if (defenseOn) {
+    try { await sb.rpc('login_mark_trusted', { p_user: uname, p_ip: ip, p_dev: trustDev }) } catch { /* ไม่ขวางล็อกอิน */ }
+  }
 
   return json({
     session: {
