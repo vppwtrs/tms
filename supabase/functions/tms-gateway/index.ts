@@ -112,6 +112,7 @@ import {
   DEFAULT_CONFIG, EMPTY_STATS, MemGate, decide, ip24 as ip24of, mergeConfig, padMs,
   type DefenseConfig, type Stats,
 } from '../_shared/loginDefense.ts'
+import { signDecoy, verifyDecoy, decoyRespond } from '../_shared/decoy.ts'
 import {
   OPS, SCAN_MAX_PAGES, SCAN_MAX_IDS, SCAN_MAX_WAREHOUSES, SCAN_CONCURRENCY,
   scanPages, fetchTripPickingLists, type Op,
@@ -524,9 +525,17 @@ async function handleAuth(req: Request, cors: Record<string, string>): Promise<R
       }
     }
     if (d.route === 'decoy') {
-      /* P4 ต่อเกมปลอมที่นี่; ตอนนี้ตอบล้มเหลวแบบเดียวกันหลังหน่วง */
-      await sleep(decisionDelayMs)
-      return await failUniform(json, startedAt, cfg)
+      /* ล็อกอินหลอก: ตอบเหมือนสำเร็จ แต่ token เป็นของหลอก (aud=decoy) ใช้กับข้อมูลจริงไม่ได้ */
+      const sid = crypto.randomUUID()
+      logEvent(sb, 'decoy_session', ip, uname, { sid, score: d.score })
+      const tok = await signDecoy(RAW_KEY, sid, Math.floor(Date.now() / 1000))
+      await sleep(Math.max(decisionDelayMs, padMs(performance.now() - startedAt, cfg.min_response_ms)))
+      return json({
+        session: { access_token: tok, refresh_token: tok },
+        tms_expires_at: Math.floor(Date.now() / 1000) + 3600,
+        account: { name: 'user', is_active: true },
+        pending: false,
+      })
     }
   }
   /* เก็บกวาดแถวเก่าแบบสุ่มเจอ ไม่ต้องตั้ง cron ให้มีของต้องคอยดูแลเพิ่มอีกตัว */
@@ -705,6 +714,19 @@ async function handleCall(req: Request, cors: Record<string, string>): Promise<R
   const json = reply(cors)
 
   const sb = admin()
+  /* token หลอกมาก่อน identify: ตอบด้วยข้อมูลหลอกคงที่ ไม่แตะข้อมูลจริงเด็ดขาด + บันทึกทุกก้าว */
+  const bearer = (req.headers.get('authorization') ?? '').replace(/^Bearer /i, '')
+  if (bearer.split('.').length === 3 && RAW_KEY) {
+    const claims = await verifyDecoy(RAW_KEY, bearer, Math.floor(Date.now() / 1000))
+    if (claims) {
+      const b = await req.json().catch(() => ({})) as { op?: unknown; params?: Record<string, unknown> }
+      const op = typeof b.op === 'string' ? b.op.slice(0, 40) : ''
+      const r = decoyRespond(claims.sub, op, b.params ?? {}, claims.sub.charCodeAt(0))
+      logEvent(sb, 'decoy_step', clientIp(req), null, { sid: claims.sub, op, tier: r.tier })
+      await sleep(800)
+      return json(r.body, r.status)
+    }
+  }
   const id = await identify(req, sb)
   if ('error' in id) return json({ error: id.error }, id.status)
 
