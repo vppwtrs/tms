@@ -109,6 +109,10 @@ const corsFor = (req: Request): Record<string, string> => {
 
 import { clientIp as clientIpOf } from '../_shared/clientIp.ts'
 import {
+  DEFAULT_CONFIG, EMPTY_STATS, MemGate, decide, ip24 as ip24of, mergeConfig, padMs,
+  type DefenseConfig, type Stats,
+} from '../_shared/loginDefense.ts'
+import {
   OPS, SCAN_MAX_PAGES, SCAN_MAX_IDS, SCAN_MAX_WAREHOUSES, SCAN_CONCURRENCY,
   scanPages, fetchTripPickingLists, type Op,
 } from '../_shared/tmsOps.ts'
@@ -383,28 +387,102 @@ const reply = (cors: Record<string, string>) =>
       },
     })
 
+/* ---------- ป้องกันล็อกอินหลายชั้น (spec mnemo #241) ----------
+   ตรรกะตัดสินอยู่ใน _shared/loginDefense.ts (เทสต์ได้); ที่นี่ต่อกับ DB/เวลา */
+const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))
+const memGate = new MemGate(DEFAULT_CONFIG.failsafe_per_min)
+let cfgCache: { at: number; cfg: DefenseConfig } | null = null
+let lastGateDownLog = 0
+
+async function loadConfig(sb: ReturnType<typeof admin>): Promise<DefenseConfig> {
+  if (cfgCache && Date.now() - cfgCache.at < 30_000) return cfgCache.cfg
+  const { data, error } = await sb.from('login_defense_config').select('key, value')
+  const cfg = error ? (cfgCache?.cfg ?? DEFAULT_CONFIG) : mergeConfig(data)
+  cfgCache = { at: Date.now(), cfg }
+  return cfg
+}
+
+const logEvent = (
+  sb: ReturnType<typeof admin>, kind: string, ip: string, user: string | null,
+  detail: Record<string, unknown> = {},
+): void => {
+  /* ไม่ await, ล้มเงียบ — ห้ามถ่วงหรือทำให้ล็อกอินพัง; ห้ามใส่รหัสผ่านใน detail */
+  sb.rpc('login_log_event', { p_kind: kind, p_ip: ip, p_user: user, p_detail: detail }).then(() => {}, () => {})
+}
+
+/* ตอบล้มเหลวแบบเดียวกันหมด (ชื่อผิด/รหัสผิด/หน่วง/กับดัก) และรอให้ครบเวลาขั้นต่ำ
+   คนร้ายจึงแยกไม่ออกว่าบัญชีไหนมีจริงจากข้อความหรือเวลาตอบ */
+async function failUniform(
+  json: ReturnType<typeof reply>, startedAt: number, cfg: DefenseConfig,
+): Promise<Response> {
+  await sleep(padMs(performance.now() - startedAt, cfg.min_response_ms))
+  return json({ error: 'เข้าสู่ระบบ TMS ไม่สำเร็จ' }, 401)
+}
+
 async function handleAuth(req: Request, cors: Record<string, string>): Promise<Response> {
   const json = reply(cors)
 
-  const { username, password } = await req.json().catch(() => ({}))
+  const body = await req.json().catch(() => ({}))
+  const { username, password } = body
   if (!username || !password) return json({ error: 'ต้องมี username และ password' }, 400)
   if (typeof username !== 'string' || username.length > 128) {
     return json({ error: 'username ไม่ถูกต้อง' }, 400)
   }
 
   const sb = admin()
+  const startedAt = performance.now()
+  const ip = clientIp(req)
+  const uname = username.toLowerCase().trim()
+  const cfg = await loadConfig(sb)
+  let decisionDelayMs = 0
 
-  /* นับทั้งสองชั้นเสมอ ไม่ลัดออกตอนชั้นแรกเต็ม — ไม่งั้นคนร้ายอ่านได้จากพฤติกรรม
-     ว่าโดนกันด้วยชั้นไหน และตัวนับต่อ username ก็จะหยุดเดินตอนที่ต้องการมันที่สุด */
-  const okIp = await throttle(sb, `ip:${clientIp(req)}`, IP_LIMIT)
-  const okUser = await throttle(sb, `user:${username.toLowerCase()}`, USER_LIMIT)
-  if (!okIp || !okUser) {
-    return json({ error: 'พยายามเข้าสู่ระบบบ่อยเกินไป — รอสัก 15 นาทีแล้วลองใหม่' }, 429)
+  if (cfg.defense_off) {
+    /* สวิตช์ปิดฉุกเฉิน: กลับไปใช้ตัวนับเดิม (IP 30 / user 8) */
+    const okIp = await throttle(sb, `ip:${ip}`, IP_LIMIT)
+    const okUser = await throttle(sb, `user:${uname}`, USER_LIMIT)
+    if (!okIp || !okUser) {
+      return json({ error: 'พยายามเข้าสู่ระบบบ่อยเกินไป — รอสัก 15 นาทีแล้วลองใหม่' }, 429)
+    }
+  } else {
+    const { data: statsRaw, error: statsErr } = await sb.rpc('login_defense_stats', {
+      p_ip: ip, p_ip24: ip24of(ip), p_user: uname,
+    })
+    let stats: Stats = EMPTY_STATS
+    if (statsErr || !statsRaw) {
+      /* ตัวนับล่ม = fail-safe: จำกัดหยาบ 5 ครั้ง/นาที/IP ในหน่วยความจำ ไม่ปล่อยผ่านทั้งหมด */
+      if (Date.now() - lastGateDownLog > 60_000) {
+        lastGateDownLog = Date.now()
+        logEvent(sb, 'gate_down', ip, null)
+      }
+      if (!memGate.allow(ip)) {
+        return json({ error: 'พยายามเข้าสู่ระบบบ่อยเกินไป — รอสักครู่แล้วลองใหม่' }, 429)
+      }
+    } else {
+      stats = { ...EMPTY_STATS, ...(statsRaw as Partial<Stats>) }
+    }
+
+    const d = decide(
+      { honeytoken: false, honeypotFilled: !!(body as { hp?: unknown }).hp, ua: req.headers.get('user-agent') ?? '' },
+      stats, cfg, false,
+    )
+    if ((body as { hp?: unknown }).hp) logEvent(sb, 'honeypot', ip, uname)
+    if (d.def && !stats.def_on_30m) logEvent(sb, 'defense_on', ip, null, { g: stats.g_fails_1m })
+    if (d.route === 'block') {
+      await sleep(padMs(performance.now() - startedAt, cfg.min_response_ms))
+      return json({ error: 'พยายามเข้าสู่ระบบบ่อยเกินไป — รอสัก 15 นาทีแล้วลองใหม่' }, 429)
+    }
+    decisionDelayMs = d.delayMs
+    if (d.route === 'decoy') {
+      /* P4 ต่อเกมปลอมที่นี่; ตอนนี้ตอบล้มเหลวแบบเดียวกันหลังหน่วง */
+      await sleep(decisionDelayMs)
+      return await failUniform(json, startedAt, cfg)
+    }
   }
   /* เก็บกวาดแถวเก่าแบบสุ่มเจอ ไม่ต้องตั้ง cron ให้มีของต้องคอยดูแลเพิ่มอีกตัว */
   /* ไม่ await — งานบ้านไม่ควรถ่วงคนที่กำลังรอเข้าระบบ ล้มก็ล้มไปเงียบ ๆ
      แล้วรอบหน้ามีคนสุ่มเจอใหม่อยู่ดี */
   if (Math.random() < 0.01) sb.rpc('tms_login_sweep').then(() => {}, () => {})
+  if (decisionDelayMs > 0) await sleep(decisionDelayMs)
 
   /* ---- 1. ถาม TMS ว่าคนนี้เป็นพนักงานจริงมั้ย ----
      ยิงรูปแบบเดียว — เดิมลอง userName แล้วต่อด้วย email ซึ่งคูณโหลดที่ยิงไปหา
@@ -421,7 +499,12 @@ async function handleAuth(req: Request, cors: Record<string, string>): Promise<R
   })
   const tmsMs = Math.round(performance.now() - t0)
   if (r.ok) tmsToken = (await r.json()).token
-  if (!tmsToken) return json({ error: 'เข้าสู่ระบบ TMS ไม่สำเร็จ' }, 401)
+  if (!tmsToken) {
+    if (!cfg.defense_off) {
+      try { await sb.rpc('login_record_fail', { p_ip: ip, p_ip24: ip24of(ip), p_user: uname }) } catch { /* นับพลาดไม่ขวางการตอบ */ }
+    }
+    return await failUniform(json, startedAt, cfg)
+  }
 
   /* ---- 2. หา/สร้างบัญชีฝั่งเรา ---- */
 
