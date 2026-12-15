@@ -107,6 +107,7 @@ const corsFor = (req: Request): Record<string, string> => {
   }
 }
 
+import { clientIp as clientIpOf } from '../_shared/clientIp.ts'
 import {
   OPS, SCAN_MAX_PAGES, SCAN_MAX_IDS, SCAN_MAX_WAREHOUSES, SCAN_CONCURRENCY,
   scanPages, fetchTripPickingLists, type Op,
@@ -367,8 +368,7 @@ async function throttle(sb: ReturnType<typeof admin>, key: string, limit: number
   return data !== false
 }
 
-const clientIp = (req: Request): string =>
-  (req.headers.get('x-forwarded-for') ?? '').split(',')[0].trim() || 'unknown'
+const clientIp = (req: Request): string => clientIpOf(req.headers)
 
 const reply = (cors: Record<string, string>) =>
   (body: unknown, status = 200, timing?: Record<string, number>) =>
