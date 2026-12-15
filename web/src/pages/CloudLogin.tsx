@@ -163,6 +163,10 @@ export default function CloudLogin(): React.JSX.Element {
               autoComplete="username"
             />
           </Field>
+          {/* ช่องล่อ: คนมองไม่เห็นและโฟกัสไม่ได้ บอตที่กรอกทุกช่องจะกรอกช่องนี้ด้วย */}
+          <div aria-hidden="true" style={{ position: 'absolute', left: '-10000px', width: 1, height: 1, overflow: 'hidden' }}>
+            <input id="tms-hp" name="company_url" type="text" tabIndex={-1} autoComplete="off" defaultValue="" />
+          </div>
           <Field label="รหัสผ่าน" required>
             {/* คนขับพิมพ์รหัสบนจอมือถือกลางแดด พิมพ์ผิดแล้วไม่มีทางรู้จนกว่าจะโดนปฏิเสธ
                 แล้วต้องพิมพ์ใหม่ทั้งชุด ปุ่มดูรหัสเป็นทางเดียวที่ตรวจเองได้ก่อนกดส่ง

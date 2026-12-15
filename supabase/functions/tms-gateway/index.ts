@@ -490,8 +490,15 @@ async function handleAuth(req: Request, cors: Record<string, string>): Promise<R
         trusted = t === true
       } catch { /* ไม่เชื่อใจ */ }
     }
+    /* ชื่อล่อ: ไม่มีใครจริงเป็นเจ้าของ — คนลองชื่อนี้คือคนสอดแนม */
+    let honeytoken = false
+    try {
+      const { data: h } = await sb.rpc('login_is_honeytoken', { p_user: uname })
+      honeytoken = h === true
+    } catch { /* ถามไม่ได้ = ถือว่าไม่ใช่ */ }
+    if (honeytoken) logEvent(sb, 'honeytoken', ip, uname)
     const d = decide(
-      { honeytoken: false, honeypotFilled: !!(body as { hp?: unknown }).hp, ua: req.headers.get('user-agent') ?? '' },
+      { honeytoken, honeypotFilled: !!(body as { hp?: unknown }).hp, ua: req.headers.get('user-agent') ?? '' },
       stats, cfg, trusted,
     )
     if ((body as { hp?: unknown }).hp) logEvent(sb, 'honeypot', ip, uname)

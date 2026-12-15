@@ -190,6 +190,11 @@ function deviceId(): string {
   }
 }
 
+/** ช่องล่อในหน้าล็อกอิน: คนจริงปล่อยว่างเสมอ */
+function honeypotValue(): string {
+  return (document.getElementById('tms-hp') as HTMLInputElement | null)?.value ?? ''
+}
+
 export async function signInWithTms(
   username: string,
   password: string,
@@ -199,7 +204,7 @@ export async function signInWithTms(
     tms_expires_at: number | null
     account: TmsAccount | null
     pending: boolean
-  }>('auth', { username, password, dev: deviceId() })
+  }>('auth', { username, password, dev: deviceId(), hp: honeypotValue() })
 
   /* ยัด session ที่ gateway ออกให้เข้า supabase-js เพื่อให้ทุก query หลังจากนี้
      มีตัวตนและ refresh ต่ออายุเองอัตโนมัติ เหมือนล็อกอินด้วยอีเมลปกติทุกประการ */
