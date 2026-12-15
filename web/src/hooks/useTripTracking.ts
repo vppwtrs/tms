@@ -1,3 +1,4 @@
+import { setCachedFix } from '../api/location'
 import { useEffect, useRef, useState } from 'react'
 import { logTripLocation } from '../api/tracking'
 import { isNativeApp, watchPosition, type WatchStop } from '../api/bgGeo'
@@ -47,6 +48,7 @@ export function useTripTracking(tripId: number | null, enabled: boolean): Tracki
     void watchPosition({
       onFix: ({ lat, lng, accuracy }) => {
         if (stopped) return
+        setCachedFix({ lat, lng, accuracy })
         setState('on')
         /* watcher ยิงถี่กว่าที่ต้องเก็บมาก กรองด้วยเวลาเองแทนการเก็บทุกจุด
            เก็บทุกจุดคือใส่ข้อมูลเข้าฐานเป็นหมื่นแถวต่อวันโดยไม่ได้ความละเอียดเพิ่ม */

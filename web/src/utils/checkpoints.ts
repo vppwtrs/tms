@@ -1,5 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { supabase } from '../api/supabase.js'
+import { getHere } from '../api/location'
 
 /** จุดเช็กพิกัดครั้งเดียวต่อเหตุการณ์ (ไม่ watchPosition เพื่อประหยัดแบต) */
 export type CheckpointKind =
@@ -16,7 +17,6 @@ export interface CheckpointRow {
 }
 
 export const QUEUE_KEY = 'tms.checkpointQueue.v1'
-const GEO_TIMEOUT_MS = 8000
 
 const isDemo = (): boolean => import.meta.env.MODE === 'demo'
 
@@ -37,21 +37,6 @@ function writeQueue(rows: CheckpointRow[]): void {
   } catch {
     /* storage เต็ม/ถูกปิด — ทิ้งได้ ไม่ใช่ข้อมูลวิกฤต */
   }
-}
-
-function getPosition(): Promise<GeolocationPosition | null> {
-  return new Promise((resolve) => {
-    if (typeof navigator === 'undefined' || !navigator.geolocation) return resolve(null)
-    try {
-      navigator.geolocation.getCurrentPosition(
-        (p) => resolve(p),
-        () => resolve(null),
-        { enableHighAccuracy: true, timeout: GEO_TIMEOUT_MS, maximumAge: 30_000 },
-      )
-    } catch {
-      resolve(null)
-    }
-  })
 }
 
 const db = (): SupabaseClient => supabase as unknown as SupabaseClient
@@ -97,13 +82,13 @@ export async function logCheckpoint(
       sessionStorage.setItem(key, '1')
     } catch { /* storage ปิด — ปล่อยผ่าน */ }
   }
-  const pos = await getPosition()
+  const pos = await getHere()
   const row: CheckpointRow = {
     trip_id: tripId,
     kind,
-    lat: pos ? pos.coords.latitude : null,
-    lng: pos ? pos.coords.longitude : null,
-    accuracy_m: pos ? Math.round(pos.coords.accuracy) : null,
+    lat: pos ? pos.lat : null,
+    lng: pos ? pos.lng : null,
+    accuracy_m: pos?.accuracy != null ? Math.round(pos.accuracy) : null,
     recorded_at: new Date().toISOString(),
     extra: extra ?? {},
   }

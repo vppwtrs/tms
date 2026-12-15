@@ -6,6 +6,7 @@ import { fmtTime } from '../../utils/format'
 import { groupStops, jobTripNo, type StopGroup } from '../../utils/stops'
 import type { MyJob, MyJobOrder } from '../../types'
 import { logCheckpoint } from '../../utils/checkpoints'
+import { getHere } from '../../api/location'
 import { acceptedByMe } from '../../utils/driverActions'
 import BreakFlow from './BreakFlow'
 import '../../styles/driver-trip.css'
@@ -20,18 +21,6 @@ function distanceM(a: { lat: number; lng: number }, b: { lat: number; lng: numbe
   const dLng = rad(b.lng - a.lng)
   const h = Math.sin(dLat / 2) ** 2 + Math.cos(rad(a.lat)) * Math.cos(rad(b.lat)) * Math.sin(dLng / 2) ** 2
   return 2 * R * Math.asin(Math.sqrt(h))
-}
-
-/** อ่านพิกัดครั้งเดียว (ไม่ติดตาม) — ไม่ได้ = null */
-function hereOnce(): Promise<{ lat: number; lng: number } | null> {
-  return new Promise((resolve) => {
-    if (typeof navigator === 'undefined' || !navigator.geolocation) return resolve(null)
-    navigator.geolocation.getCurrentPosition(
-      (p) => resolve({ lat: p.coords.latitude, lng: p.coords.longitude }),
-      () => resolve(null),
-      { enableHighAccuracy: true, timeout: 8000, maximumAge: 30000 },
-    )
-  })
 }
 
 /* ร้านที่กำลังทำอยู่ต้องรอดจากการกลับมาจากกล้อง แอปถูกระบบเด้งทิ้ง หรือกดโหลดใหม่
@@ -315,7 +304,7 @@ export function JobFocus({
   }
   const arrive = async (s: StopGroup): Promise<void> => {
     if (s.customer_lat != null && s.customer_lng != null) {
-      const here = await hereOnce()
+      const here = await getHere()
       if (here) {
         const m = distanceM(here, { lat: s.customer_lat, lng: s.customer_lng })
         if (m > FAR_M) { setFar({ stop: s, m: Math.round(m) }); return }
@@ -519,7 +508,7 @@ export function JobFocus({
               </ul>
               <Button size="lg" className="btn pri" loading={busy} onClick={() => {
                 setGpsSheet(false)
-                void hereOnce()
+                void getHere()
                 onAct(job, 'accept')
               }}>รับงาน · อนุญาตตำแหน่ง</Button>
               <button type="button" className="btn ghost tr-btn-44" onClick={() => setGpsSheet(false)}>ยังไม่รับตอนนี้</button>
@@ -546,7 +535,7 @@ export function JobFocus({
             <div className="tr-step"><b className="tr-k">2</b><span>เลือก ตำแหน่ง แล้วกด อนุญาต</span></div>
             <div className="tr-step"><b className="tr-k">3</b><span>กลับมากด "ลองอีกครั้ง"</span></div>
           </div>
-          <button type="button" className="btn pri" onClick={() => { void hereOnce().then((p) => { if (p) setGpsDenied(false) }) }}>ลองอีกครั้ง</button>
+          <button type="button" className="btn pri" onClick={() => { void getHere().then((p) => { if (p) setGpsDenied(false) }) }}>ลองอีกครั้ง</button>
           <button type="button" className="btn ghost tr-btn-44" onClick={() => setGpsHelpClosed(true)}>ทำงานต่อโดยไม่มีพิกัด</button>
         </Sheet>
       )}

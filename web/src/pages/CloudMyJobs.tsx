@@ -34,6 +34,7 @@ import { OdoWarning } from '../components/driver/CloseTrip'
 import '../styles/driver-break.css'
 import { uploadTripPhoto } from '../api/storage'
 import { logCheckpoint } from '../utils/checkpoints'
+import { getHere } from '../api/location'
 import { ChangePasswordModal } from '../components/ChangePasswordModal'
 import { listShotBackups } from '../utils/podBackup'
 
@@ -245,10 +246,7 @@ export default function CloudMyJobs(): React.JSX.Element {
   /* ขอสิทธิ์ตำแหน่งก่อนรับงาน ไม่ใช่หลังจากนั้น — งานที่รับแล้วแต่ตามไม่ได้
      ทำให้คนวางแผนตอบลูกค้าไม่ได้ทั้งวัน ปฏิเสธได้ แต่ต้องรู้ตัวว่ากำลังปฏิเสธอะไร */
   const askLocation = (): Promise<boolean> =>
-    new Promise((resolve) => {
-      if (!('geolocation' in navigator)) { resolve(false); return }
-      navigator.geolocation.getCurrentPosition(() => resolve(true), () => resolve(false), { timeout: 10_000 })
-    })
+    getHere().then((p) => p !== null)
 
   /* odoDone: มาจากการกรอกเลขไมล์ที่เพิ่งเสร็จ ต้องข้ามด่านเลขไมล์ ไม่งั้นวนกลับ
      เข้ากล่องเดิม — ค่า odo ใน closure ของกล่องยังเป็นของก่อนบันทึกเสมอ */

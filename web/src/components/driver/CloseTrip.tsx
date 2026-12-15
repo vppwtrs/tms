@@ -1,5 +1,4 @@
 import { useState } from 'react'
-import { logCheckpoint } from '../../utils/checkpoints'
 import '../../styles/driver-break.css'
 
 export interface CloseTripResult {
@@ -94,13 +93,7 @@ export default function CloseTrip(props: CloseTripProps) {
     try {
       const r: CloseTripResult = { endOdometer: end, odoConfirmedSuspect: confirmedSuspect, usedExpressway: !!exp, tollBaht: exp ? toNum(toll) : null, dashPhoto: photo }
       await onConfirm(r)
-      void logCheckpoint(tripId, 'trip_end', {
-        odometer_km: end,
-        start_odometer_km: startOdometer ?? null,
-        gps_km: gpsKm ?? null,
-        odo_suspect: confirmedSuspect,
-        toll_baht: r.tollBaht,
-      })
+      /* trip_end ถูกบันทึกที่ CloudMyJobs ตอน finish จริง — ไม่ซ้ำที่นี่ */
       setSuspect(false)
       onClose()
     } finally {

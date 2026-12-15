@@ -5,6 +5,7 @@ vi.mock('../api/supabase.js', () => ({
   supabase: { from: () => ({ insert }) },
 }))
 
+import { clearCachedFix } from '../api/location'
 import { QUEUE_KEY, flushCheckpointQueue, logCheckpoint } from './checkpoints'
 
 function mockGeo(ok: boolean) {
@@ -20,6 +21,7 @@ const setOnline = (v: boolean) => Object.defineProperty(navigator, 'onLine', { v
 
 describe('logCheckpoint', () => {
   beforeEach(() => {
+    clearCachedFix()
     localStorage.clear()
     insert.mockReset()
     setOnline(true)

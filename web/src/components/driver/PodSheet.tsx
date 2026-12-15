@@ -5,6 +5,7 @@
  * รวมกันแล้ว 1,553 บรรทัด ทั้งที่สองส่วนนี้ไม่ได้แชร์ state กันเลยสักตัว
  * คุยกันผ่าน props สี่ตัวเท่านั้น การอยู่ไฟล์เดียวกันจึงเป็นแค่เรื่องบังเอิญทางประวัติ
  */
+import { getHere } from '../../api/location'
 import { useEffect, useRef, useState } from 'react'
 import {
   savePodWithPhotos, POD_PHOTO_KINDS, type PodPhoto,
@@ -165,14 +166,8 @@ export function PodSheet({ orders, onClose, onSaved, onUndo, initialNote }: {
   useEffect(() => () => { shotsRef.current.forEach((s) => URL.revokeObjectURL(s.img.url)) }, [])
 
   useEffect(() => {
-    if (!navigator.geolocation) return
-    navigator.geolocation.getCurrentPosition(
-      (p) => setCoords({ lat: p.coords.latitude, lng: p.coords.longitude }),
-      () => {
-        /* ปฏิเสธตำแหน่งได้ — POD ยังบันทึกได้ แค่ไม่มีพิกัดแนบ */
-      },
-      { timeout: 8000 },
-    )
+    /* ปฏิเสธตำแหน่งได้ — POD ยังบันทึกได้ แค่ไม่มีพิกัดแนบ */
+    void getHere().then((p) => { if (p) setCoords({ lat: p.lat, lng: p.lng }) })
   }, [])
 
   /* กันอัปโหลดซ้ำตอนกด "บันทึก" ใหม่หลังบางใบอัปสำเร็จแล้วแต่ใบถัดไปพลาด —
