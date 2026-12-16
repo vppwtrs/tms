@@ -109,6 +109,11 @@ const corsFor = (req: Request): Record<string, string> => {
 
 import { clientIp as clientIpOf } from '../_shared/clientIp.ts'
 import {
+  DEFAULT_CONFIG, EMPTY_STATS, MemGate, decide, ip24 as ip24of, mergeConfig, padMs,
+  type DefenseConfig, type Stats,
+} from '../_shared/loginDefense.ts'
+import { signDecoy, verifyDecoy, decoyRespond } from '../_shared/decoy.ts'
+import {
   OPS, SCAN_MAX_PAGES, SCAN_MAX_IDS, SCAN_MAX_WAREHOUSES, SCAN_CONCURRENCY,
   scanPages, fetchTripPickingLists, type Op,
 } from '../_shared/tmsOps.ts'
@@ -383,28 +388,161 @@ const reply = (cors: Record<string, string>) =>
       },
     })
 
+/* ---------- ป้องกันล็อกอินหลายชั้น (spec mnemo #241) ----------
+   ตรรกะตัดสินอยู่ใน _shared/loginDefense.ts (เทสต์ได้); ที่นี่ต่อกับ DB/เวลา */
+const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))
+const memGate = new MemGate(DEFAULT_CONFIG.failsafe_per_min)
+let cfgCache: { at: number; cfg: DefenseConfig } | null = null
+let lastGateDownLog = 0
+
+async function loadConfig(sb: ReturnType<typeof admin>): Promise<DefenseConfig> {
+  if (cfgCache && Date.now() - cfgCache.at < 30_000) return cfgCache.cfg
+  const { data, error } = await sb.from('login_defense_config').select('key, value')
+  const cfg = error ? (cfgCache?.cfg ?? DEFAULT_CONFIG) : mergeConfig(data)
+  cfgCache = { at: Date.now(), cfg }
+  return cfg
+}
+
+const logEvent = (
+  sb: ReturnType<typeof admin>, kind: string, ip: string, user: string | null,
+  detail: Record<string, unknown> = {},
+): void => {
+  /* ไม่ await, ล้มเงียบ — ห้ามถ่วงหรือทำให้ล็อกอินพัง; ห้ามใส่รหัสผ่านใน detail */
+  sb.rpc('login_log_event', { p_kind: kind, p_ip: ip, p_user: user, p_detail: detail }).then(() => {}, () => {})
+}
+
+/* ตอบล้มเหลวแบบเดียวกันหมด (ชื่อผิด/รหัสผิด/หน่วง/กับดัก) และรอให้ครบเวลาขั้นต่ำ
+   คนร้ายจึงแยกไม่ออกว่าบัญชีไหนมีจริงจากข้อความหรือเวลาตอบ */
+const TURNSTILE_SECRET = Deno.env.get('TURNSTILE_SECRET') ?? ''
+
+/* Cloudflare Turnstile: ตรวจ token ฝั่งเซิร์ฟเวอร์; secret อยู่ใน Supabase secrets เท่านั้น */
+async function verifyTurnstile(token: string, ip: string): Promise<boolean> {
+  try {
+    const r = await fetch('https://challenges.cloudflare.com/turnstile/v0/siteverify', {
+      method: 'POST',
+      body: new URLSearchParams({ secret: TURNSTILE_SECRET, response: token, remoteip: ip }),
+    })
+    const j = await r.json()
+    return j?.success === true
+  } catch {
+    return false
+  }
+}
+
+async function failUniform(
+  json: ReturnType<typeof reply>, startedAt: number, cfg: DefenseConfig,
+): Promise<Response> {
+  await sleep(padMs(performance.now() - startedAt, cfg.min_response_ms))
+  return json({ error: 'เข้าสู่ระบบ TMS ไม่สำเร็จ' }, 401)
+}
+
 async function handleAuth(req: Request, cors: Record<string, string>): Promise<Response> {
   const json = reply(cors)
 
-  const { username, password } = await req.json().catch(() => ({}))
+  const body = await req.json().catch(() => ({}))
+  const { username, password } = body
   if (!username || !password) return json({ error: 'ต้องมี username และ password' }, 400)
   if (typeof username !== 'string' || username.length > 128) {
     return json({ error: 'username ไม่ถูกต้อง' }, 400)
   }
 
   const sb = admin()
+  const startedAt = performance.now()
+  const ip = clientIp(req)
+  const uname = username.toLowerCase().trim()
+  const cfg = await loadConfig(sb)
+  let decisionDelayMs = 0
+  let trustDev = ''
+  const defenseOn = !cfg.defense_off
 
-  /* นับทั้งสองชั้นเสมอ ไม่ลัดออกตอนชั้นแรกเต็ม — ไม่งั้นคนร้ายอ่านได้จากพฤติกรรม
-     ว่าโดนกันด้วยชั้นไหน และตัวนับต่อ username ก็จะหยุดเดินตอนที่ต้องการมันที่สุด */
-  const okIp = await throttle(sb, `ip:${clientIp(req)}`, IP_LIMIT)
-  const okUser = await throttle(sb, `user:${username.toLowerCase()}`, USER_LIMIT)
-  if (!okIp || !okUser) {
-    return json({ error: 'พยายามเข้าสู่ระบบบ่อยเกินไป — รอสัก 15 นาทีแล้วลองใหม่' }, 429)
+  if (cfg.defense_off) {
+    /* สวิตช์ปิดฉุกเฉิน: กลับไปใช้ตัวนับเดิม (IP 30 / user 8) */
+    const okIp = await throttle(sb, `ip:${ip}`, IP_LIMIT)
+    const okUser = await throttle(sb, `user:${uname}`, USER_LIMIT)
+    if (!okIp || !okUser) {
+      return json({ error: 'พยายามเข้าสู่ระบบบ่อยเกินไป — รอสัก 15 นาทีแล้วลองใหม่' }, 429)
+    }
+  } else {
+    const { data: statsRaw, error: statsErr } = await sb.rpc('login_defense_stats', {
+      p_ip: ip, p_ip24: ip24of(ip), p_user: uname,
+    })
+    let stats: Stats = EMPTY_STATS
+    if (statsErr || !statsRaw) {
+      /* ตัวนับล่ม = fail-safe: จำกัดหยาบ 5 ครั้ง/นาที/IP ในหน่วยความจำ ไม่ปล่อยผ่านทั้งหมด */
+      if (Date.now() - lastGateDownLog > 60_000) {
+        lastGateDownLog = Date.now()
+        logEvent(sb, 'gate_down', ip, null)
+      }
+      if (!memGate.allow(ip)) {
+        return json({ error: 'พยายามเข้าสู่ระบบบ่อยเกินไป — รอสักครู่แล้วลองใหม่' }, 429)
+      }
+    } else {
+      stats = { ...EMPTY_STATS, ...(statsRaw as Partial<Stats>) }
+    }
+
+    /* เชื่อใจ = เคยเข้าสำเร็จจากเครื่อง/IP นี้ หรือ IP อยู่ในรายการยกเว้น (คลัง/ออฟฟิศ)
+       ตัวนับพังแล้วถามเชื่อใจไม่ได้ = ไม่เชื่อใจ (แต่ไม่ถูกบล็อกตาย เพราะ memGate หยาบ) */
+    const dev = typeof (body as { dev?: unknown }).dev === 'string' ? (body as { dev: string }).dev.slice(0, 64) : ''
+    trustDev = dev
+    let trusted = cfg.allow_ips.includes(ip)
+    if (!trusted) {
+      try {
+        const { data: t } = await sb.rpc('login_is_trusted', { p_user: uname, p_ip: ip, p_dev: dev })
+        trusted = t === true
+      } catch { /* ไม่เชื่อใจ */ }
+    }
+    /* ชื่อล่อ: ไม่มีใครจริงเป็นเจ้าของ — คนลองชื่อนี้คือคนสอดแนม */
+    let honeytoken = false
+    try {
+      const { data: h } = await sb.rpc('login_is_honeytoken', { p_user: uname })
+      honeytoken = h === true
+    } catch { /* ถามไม่ได้ = ถือว่าไม่ใช่ */ }
+    if (honeytoken) logEvent(sb, 'honeytoken', ip, uname)
+    const d = decide(
+      { honeytoken, honeypotFilled: !!(body as { hp?: unknown }).hp, ua: req.headers.get('user-agent') ?? '' },
+      stats, cfg, trusted,
+    )
+    if ((body as { hp?: unknown }).hp) logEvent(sb, 'honeypot', ip, uname)
+    if (d.def && !stats.def_on_30m) logEvent(sb, 'defense_on', ip, null, { g: stats.g_fails_1m })
+    if (d.route === 'block') {
+      await sleep(padMs(performance.now() - startedAt, cfg.min_response_ms))
+      return json({ error: 'พยายามเข้าสู่ระบบบ่อยเกินไป — รอสัก 15 นาทีแล้วลองใหม่' }, 429)
+    }
+    decisionDelayMs = d.delayMs
+    if (d.route === 'captcha') {
+      if (cfg.turnstile_enabled && TURNSTILE_SECRET) {
+        const cap = (body as { cap?: unknown }).cap
+        if (typeof cap !== 'string' || !cap) {
+          return json({ error: 'ต้องยืนยันตัวตนเพิ่มเติม', code: 'CAPTCHA_REQUIRED' }, 428)
+        }
+        if (!(await verifyTurnstile(cap, ip))) {
+          logEvent(sb, 'cap_fail', ip, uname)
+          return await failUniform(json, startedAt, cfg)
+        }
+      } else {
+        /* ยังไม่มี CAPTCHA (รอคีย์จากบอส): ชะลอแทน ไม่บล็อกตาย */
+        decisionDelayMs = Math.max(decisionDelayMs, Math.min(cfg.tarpit_max_s, 4) * 1000)
+      }
+    }
+    if (d.route === 'decoy') {
+      /* ล็อกอินหลอก: ตอบเหมือนสำเร็จ แต่ token เป็นของหลอก (aud=decoy) ใช้กับข้อมูลจริงไม่ได้ */
+      const sid = crypto.randomUUID()
+      logEvent(sb, 'decoy_session', ip, uname, { sid, score: d.score })
+      const tok = await signDecoy(RAW_KEY, sid, Math.floor(Date.now() / 1000))
+      await sleep(Math.max(decisionDelayMs, padMs(performance.now() - startedAt, cfg.min_response_ms)))
+      return json({
+        session: { access_token: tok, refresh_token: tok },
+        tms_expires_at: Math.floor(Date.now() / 1000) + 3600,
+        account: { name: 'user', is_active: true },
+        pending: false,
+      })
+    }
   }
   /* เก็บกวาดแถวเก่าแบบสุ่มเจอ ไม่ต้องตั้ง cron ให้มีของต้องคอยดูแลเพิ่มอีกตัว */
   /* ไม่ await — งานบ้านไม่ควรถ่วงคนที่กำลังรอเข้าระบบ ล้มก็ล้มไปเงียบ ๆ
      แล้วรอบหน้ามีคนสุ่มเจอใหม่อยู่ดี */
   if (Math.random() < 0.01) sb.rpc('tms_login_sweep').then(() => {}, () => {})
+  if (decisionDelayMs > 0) await sleep(decisionDelayMs)
 
   /* ---- 1. ถาม TMS ว่าคนนี้เป็นพนักงานจริงมั้ย ----
      ยิงรูปแบบเดียว — เดิมลอง userName แล้วต่อด้วย email ซึ่งคูณโหลดที่ยิงไปหา
@@ -421,7 +559,12 @@ async function handleAuth(req: Request, cors: Record<string, string>): Promise<R
   })
   const tmsMs = Math.round(performance.now() - t0)
   if (r.ok) tmsToken = (await r.json()).token
-  if (!tmsToken) return json({ error: 'เข้าสู่ระบบ TMS ไม่สำเร็จ' }, 401)
+  if (!tmsToken) {
+    if (!cfg.defense_off) {
+      try { await sb.rpc('login_record_fail', { p_ip: ip, p_ip24: ip24of(ip), p_user: uname }) } catch { /* นับพลาดไม่ขวางการตอบ */ }
+    }
+    return await failUniform(json, startedAt, cfg)
+  }
 
   /* ---- 2. หา/สร้างบัญชีฝั่งเรา ---- */
 
@@ -535,6 +678,10 @@ async function handleAuth(req: Request, cors: Record<string, string>): Promise<R
   ])
   if (keepErr) return json({ error: 'เก็บการเชื่อมต่อ TMS ไม่สำเร็จ' }, 500)
 
+  if (defenseOn) {
+    try { await sb.rpc('login_mark_trusted', { p_user: uname, p_ip: ip, p_dev: trustDev }) } catch { /* ไม่ขวางล็อกอิน */ }
+  }
+
   return json({
     session: {
       access_token: session.session.access_token,
@@ -567,6 +714,19 @@ async function handleCall(req: Request, cors: Record<string, string>): Promise<R
   const json = reply(cors)
 
   const sb = admin()
+  /* token หลอกมาก่อน identify: ตอบด้วยข้อมูลหลอกคงที่ ไม่แตะข้อมูลจริงเด็ดขาด + บันทึกทุกก้าว */
+  const bearer = (req.headers.get('authorization') ?? '').replace(/^Bearer /i, '')
+  if (bearer.split('.').length === 3 && RAW_KEY) {
+    const claims = await verifyDecoy(RAW_KEY, bearer, Math.floor(Date.now() / 1000))
+    if (claims) {
+      const b = await req.json().catch(() => ({})) as { op?: unknown; params?: Record<string, unknown> }
+      const op = typeof b.op === 'string' ? b.op.slice(0, 40) : ''
+      const r = decoyRespond(claims.sub, op, b.params ?? {}, claims.sub.charCodeAt(0))
+      logEvent(sb, 'decoy_step', clientIp(req), null, { sid: claims.sub, op, tier: r.tier })
+      await sleep(800)
+      return json(r.body, r.status)
+    }
+  }
   const id = await identify(req, sb)
   if ('error' in id) return json({ error: id.error }, id.status)
 

@@ -175,6 +175,26 @@ export interface TmsAccount {
  *  คืน pending = true เมื่อบัญชียังไม่ถูก admin อนุมัติ (ล็อกอินได้แต่ยังไม่มีสิทธิ์อะไร) */
 /* tenant ไม่รับจากที่นี่แล้ว — ตรึงไว้ฝั่ง Edge Function เพราะค่าที่ client
    กำหนดได้ ถูกยัดใส่ header ที่ยิงไปหาบริษัทตรง ๆ เปิดให้ไล่หา tenant อื่นได้ */
+/** รหัสเครื่อง (สุ่ม เก็บในเครื่อง) — ให้ฝั่งเซิร์ฟเวอร์รู้ว่าเคยเข้าสำเร็จจากเครื่องนี้
+ *  ไม่ใช่ความลับและไม่ระบุตัวตน; เก็บไม่ได้ = ส่งว่าง (ใช้ IP แทน) */
+function deviceId(): string {
+  try {
+    let v = localStorage.getItem('tms-dev')
+    if (!v) {
+      v = crypto.randomUUID()
+      localStorage.setItem('tms-dev', v)
+    }
+    return v
+  } catch {
+    return ''
+  }
+}
+
+/** ช่องล่อในหน้าล็อกอิน: คนจริงปล่อยว่างเสมอ */
+function honeypotValue(): string {
+  return (document.getElementById('tms-hp') as HTMLInputElement | null)?.value ?? ''
+}
+
 export async function signInWithTms(
   username: string,
   password: string,
@@ -184,7 +204,7 @@ export async function signInWithTms(
     tms_expires_at: number | null
     account: TmsAccount | null
     pending: boolean
-  }>('auth', { username, password })
+  }>('auth', { username, password, dev: deviceId(), hp: honeypotValue() })
 
   /* ยัด session ที่ gateway ออกให้เข้า supabase-js เพื่อให้ทุก query หลังจากนี้
      มีตัวตนและ refresh ต่ออายุเองอัตโนมัติ เหมือนล็อกอินด้วยอีเมลปกติทุกประการ */
