@@ -96,8 +96,8 @@ returns void language sql security definer set search_path = public as $$
   values (left(p_kind, 40), p_ip, left(p_user, 128), coalesce(p_detail, '{}'::jsonb));
 $$;
 
--- รวมเหตุที่ยังไม่แจ้งเป็นข้อความเดียวใน outbox (ทุก 5 นาที); การส่งจริง (LINE/อีเมล) ปิดอยู่จนบอสให้ช่องทาง
--- ไม่เก็บความลับในตารางนี้ — ตัวส่งอ่าน key จาก Vault เอง
+-- รวมเหตุที่ยังไม่แจ้งเป็นข้อความเดียวใน outbox (ทุก 5 นาที); ส่งอีเมลโดย Edge Function login-alert-mail (SMTP จาก Supabase secrets)
+-- ไม่เก็บความลับในตารางนี้
 create or replace function public.login_alerts_collect()
 returns int
 language plpgsql
@@ -108,16 +108,16 @@ declare
   v_body text;
   v_n int;
 begin
+  -- เก็บกวาดก่อนเสมอ (ไม่ให้ early return ข้ามไป)
+  delete from login_fail_log where at < now() - interval '1 day';
+  delete from login_defense_events where at < now() - interval '90 days';
+  delete from login_alert_outbox where at < now() - interval '90 days';
   select count(*), string_agg(k || ' x' || c, ', ' order by k)
     into v_n, v_body
   from (select kind k, count(*) c from login_defense_events where alerted_at is null group by kind) t;
   if coalesce(v_n, 0) = 0 then return 0; end if;
   insert into login_alert_outbox (body) values ('TMS login defense: ' || v_body);
   update login_defense_events set alerted_at = now() where alerted_at is null;
-  -- เก็บกวาด
-  delete from login_fail_log where at < now() - interval '1 day';
-  delete from login_defense_events where at < now() - interval '90 days';
-  delete from login_alert_outbox where at < now() - interval '90 days';
   return v_n;
 end;
 $$;

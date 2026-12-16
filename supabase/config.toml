@@ -6,3 +6,7 @@ project_id = "tms"
 # The function itself rejects any request without that bearer (401).
 [functions.tms-auto-pull]
 verify_jwt = false
+
+# Called by pg_cron/pg_net with TMS_AUTO_PULL_CRON_SECRET bearer; function rejects anything else (401).
+[functions.login-alert-mail]
+verify_jwt = false

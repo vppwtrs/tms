@@ -41,14 +41,15 @@ const cspPlugin = (): Plugin => ({
 
     const policy = [
       "default-src 'self'",
-      `script-src 'self' ${hashes}`,
+      `script-src 'self' ${hashes} https://challenges.cloudflare.com`,
+      "frame-src https://challenges.cloudflare.com",
       "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
       "font-src 'self' https://fonts.gstatic.com",
       /* data:/blob: คือรูปกับลายเซ็นที่คนขับเพิ่งถ่าย ยังไม่ได้อัปขึ้นถัง
          longdo กับ openstreetmap คือ tile ของแผนที่ติดตามรถ
          r2.cloudflarestorage.com คือรูปหลักฐาน POD เปิดผ่าน signed URL อายุ 10 นาที */
       "img-src 'self' data: blob: https://*.supabase.co https://*.r2.cloudflarestorage.com https://tile.openstreetmap.org https://ms.longdo.com",
-      "connect-src 'self' https://*.supabase.co wss://*.supabase.co",
+      "connect-src 'self' https://*.supabase.co wss://*.supabase.co https://challenges.cloudflare.com",
       "worker-src 'self'",
       "manifest-src 'self'",
       "object-src 'none'",

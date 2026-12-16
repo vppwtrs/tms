@@ -159,6 +159,9 @@ async function gateway<T>(route: 'auth' | 'call' | 'disconnect', body: unknown):
         msg ?? 'หน้านี้ต้องต่อกับ TMS แต่ยังไม่ได้เชื่อม — ออกจากระบบแล้วเข้าใหม่หนึ่งครั้ง',
       )
     }
+    if (route === 'auth' && res.status === 428) {
+      throw new DataError('CAPTCHA_REQUIRED', 'กรุณายืนยันว่าไม่ใช่โปรแกรมอัตโนมัติ แล้วกดเข้าสู่ระบบอีกครั้ง')
+    }
     throw new DataError(String(res.status), msg ?? 'ติดต่อระบบ TMS ไม่ได้')
   }
   return data as T
@@ -190,6 +193,10 @@ function deviceId(): string {
   }
 }
 
+/** token ของ Cloudflare Turnstile — ตั้งโดยหน้าล็อกอินเมื่อเซิร์ฟเวอร์ขอ (428); ใช้ครั้งเดียว */
+let captchaToken = ''
+export const setCaptchaToken = (t: string): void => { captchaToken = t }
+
 /** ช่องล่อในหน้าล็อกอิน: คนจริงปล่อยว่างเสมอ */
 function honeypotValue(): string {
   return (document.getElementById('tms-hp') as HTMLInputElement | null)?.value ?? ''
@@ -199,12 +206,14 @@ export async function signInWithTms(
   username: string,
   password: string,
 ): Promise<{ pending: boolean; account: TmsAccount | null }> {
+  const cap = captchaToken
+  captchaToken = '' /* token ใช้ได้ครั้งเดียว ล้างก่อนยิงไม่ว่าผลเป็นอย่างไร */
   const r = await gateway<{
     session: { access_token: string; refresh_token: string }
     tms_expires_at: number | null
     account: TmsAccount | null
     pending: boolean
-  }>('auth', { username, password, dev: deviceId(), hp: honeypotValue() })
+  }>('auth', { username, password, dev: deviceId(), hp: honeypotValue(), ...(cap ? { cap } : {}) })
 
   /* ยัด session ที่ gateway ออกให้เข้า supabase-js เพื่อให้ทุก query หลังจากนี้
      มีตัวตนและ refresh ต่ออายุเองอัตโนมัติ เหมือนล็อกอินด้วยอีเมลปกติทุกประการ */

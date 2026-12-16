@@ -1,8 +1,32 @@
-import { useEffect, useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { useCloudAuth } from '../context/CloudAuthContext'
 import { Button, Field, Input } from '../components/ui'
 import { IconPin, IconRoute, IconShield } from '../components/icons'
-import { takeSignedOutReason } from '../api/tmsAuth'
+import { takeSignedOutReason, setCaptchaToken } from '../api/tmsAuth'
+import { DataError } from '../api/supabase'
+
+/** Site key ของ Cloudflare Turnstile (สาธารณะ ใส่ในโค้ดได้) — widget โผล่เฉพาะเมื่อเซิร์ฟเวอร์ขอ (428) ซึ่งเกิดเมื่อ turnstile_enabled */
+const TURNSTILE_SITE_KEY = '0x4AAAAAAGx0WNTxghpZY8lM'
+const TURNSTILE_SRC = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit'
+
+interface TurnstileApi {
+  render: (el: HTMLElement, o: { sitekey: string; callback: (t: string) => void; 'expired-callback': () => void; 'error-callback': () => void }) => string
+  reset: (id?: string) => void
+  remove: (id: string) => void
+}
+const getTurnstile = (): TurnstileApi | undefined => (window as unknown as { turnstile?: TurnstileApi }).turnstile
+
+function loadTurnstile(): Promise<void> {
+  if (getTurnstile()) return Promise.resolve()
+  return new Promise((resolve, reject) => {
+    const s = document.createElement('script')
+    s.src = TURNSTILE_SRC
+    s.async = true
+    s.onload = () => resolve()
+    s.onerror = () => reject(new Error('turnstile_load'))
+    document.head.appendChild(s)
+  })
+}
 
 /**
  * หน้าเข้าสู่ระบบช่องเดียว
@@ -46,6 +70,26 @@ export default function CloudLogin(): React.JSX.Element {
   const [signedOutReason] = useState(() => takeSignedOutReason())
   const [error, setError] = useState<string | null>(null)
   const [loading, setLoading] = useState(false)
+  const [needCaptcha, setNeedCaptcha] = useState(false)
+  const [capNonce, setCapNonce] = useState(0)
+  const capBox = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    if (!needCaptcha) return
+    let widget: string | undefined
+    let dead = false
+    loadTurnstile().then(() => {
+      const ts = getTurnstile()
+      if (dead || !ts || !capBox.current) return
+      widget = ts.render(capBox.current, {
+        sitekey: TURNSTILE_SITE_KEY,
+        callback: (t) => setCaptchaToken(t),
+        'expired-callback': () => setCaptchaToken(''),
+        'error-callback': () => setCaptchaToken(''),
+      })
+    }).catch(() => setError('โหลดตัวยืนยันตัวตนไม่สำเร็จ — ลองรีเฟรชหน้า'))
+    return () => { dead = true; if (widget) getTurnstile()?.remove(widget) }
+  }, [needCaptcha, capNonce])
 
   /* สถานะรออนุมัติเป็นเพียงข้อความแจ้งเตือน ไม่ควรค้าง session บริษัทไว้บนหน้านี้
      หลังแสดงผลสั้น ๆ ให้ออกจากระบบและกลับมาที่ฟอร์ม login พร้อมใช้งาน */
@@ -71,6 +115,7 @@ export default function CloudLogin(): React.JSX.Element {
         try {
           await loginOffice(id, password)
         } catch (officeError) {
+          if (officeError instanceof DataError && officeError.code === 'CAPTCHA_REQUIRED') throw officeError
           try {
             await loginDriver(id, password)
           } catch {
@@ -80,6 +125,7 @@ export default function CloudLogin(): React.JSX.Element {
       }
       setPassword('')
     } catch (err) {
+      if (err instanceof DataError && err.code === 'CAPTCHA_REQUIRED') { setNeedCaptcha(true); setCapNonce((n) => n + 1) }
       setError(err instanceof Error ? err.message : 'เข้าสู่ระบบไม่สำเร็จ')
     } finally {
       setLoading(false)
@@ -181,6 +227,8 @@ export default function CloudLogin(): React.JSX.Element {
               </button>
             </div>
           </Field>
+
+          {needCaptcha && <div ref={capBox} />}
 
           {error && (
             <div style={{ background: 'var(--danger-bg)', color: 'var(--danger)', border: '1px solid var(--danger-bg)', borderRadius: 8, padding: '10px 12px', fontSize: 13 }}>

@@ -15,9 +15,7 @@ alter table public.login_honeytokens enable row level security;
 alter table public.login_canaries enable row level security;
 revoke all on public.login_honeytokens, public.login_canaries from anon, authenticated;
 
-insert into public.login_honeytokens(username) values
-  ('svc.tms.backup'),('admin.old'),('dispatch.test99'),('tms.sync.svc'),('supervisor.legacy'),('driver.demo77')
-on conflict do nothing;
+-- honeytoken usernames are seeded privately (not in repo) via a separate SQL file; table starts empty.
 
 insert into public.login_canaries(value, kind) values
   ('ฆฆ-0917','plate'),('ฆฆ-4408','plate'),('0600000917','phone'),('0600004408','phone'),
