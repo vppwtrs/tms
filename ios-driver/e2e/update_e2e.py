@@ -52,6 +52,12 @@ def run(*cmd, check=True):
 
 
 def stop():
+    # คนขับปิดแอปโดยพับก่อนเสมอ แอปที่ยังทำงานจึงได้รู้ตัว ส่วนแอปที่ค้างไม่รู้
+    if platform == "ios":
+        run("xcrun", "simctl", "launch", device, "com.apple.Preferences", check=False)
+    else:
+        run("adb", "-s", device, "shell", "input", "keyevent", "HOME")
+    time.sleep(2)
     if platform == "ios":
         run("xcrun", "simctl", "terminate", device, APP, check=False)
     else:

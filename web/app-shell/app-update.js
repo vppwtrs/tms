@@ -17,6 +17,8 @@
   var CHECK_MS = 15 * 60000
   var SICK_CHECK_MS = 60000
   var HEALTHY_MS = 3000
+  var STEADY_MS = 2 * 60000
+  var RETRY_MS = 60 * 60000
   var BOOT_LIMIT_MS = 10000
 
   var cap = window.Capacitor
@@ -59,10 +61,12 @@
   }
 
   /* ===== ความจำข้ามการเปิดแอป =====
-     fails   เปิดแล้วไม่เคยขึ้นใช้ได้ติดกันกี่ครั้ง (นับไว้ก่อน แล้วล้างเมื่อใช้ได้)
+     fails   รุ่นนี้ (failsOf) เปิดแล้วพังหรือค้างติดกันกี่ครั้ง นับไว้ก่อน
+             แล้วล้างเมื่อใช้ได้ครบ 2 นาที หรือพับแอปได้ตามปกติ (จอที่ค้างล้างเองไม่ได้)
      good    รุ่นล่าสุดที่เคยเปิดใช้ได้จริง
      pending รุ่นที่โหลดไว้แล้วรอสลับ
-     tries   สลับไปรุ่นไหนมาแล้วกี่ครั้ง กันวนกับรุ่นที่เสีย */
+     tries   สลับไปรุ่นไหนมาแล้วกี่ครั้ง กันวนกับรุ่นที่เสีย
+     rest    รุ่นที่เพิ่งถูกถอยกลับ พักไว้ถึงเวลา until ก่อนลองซ้ำ */
   function load() {
     try { return JSON.parse(localStorage.getItem(KEY)) || {} } catch (e) { return {} }
   }
@@ -83,9 +87,18 @@
 
   if (mem.pending && !(mem.pending.version > BUILD)) mem.pending = null
   Object.keys(mem.tries).forEach(function (v) { if (Number(v) < BUILD) delete mem.tries[v] })
-  var failsBefore = mem.fails || 0
+  /* ยังมีรุ่นที่รอสลับทั้งที่เคยสลับไปแล้ว = native ถอยกลับมาและลบไฟล์นั้นทิ้งแล้ว ห้ามเด้งกลับไปทันที */
+  if (mem.pending && mem.tries[mem.pending.version]) {
+    mem.rest = { version: mem.pending.version, until: Date.now() + RETRY_MS }
+    mem.pending = null
+  }
+  var failsBefore = mem.failsOf === BUILD ? mem.fails || 0 : 0
+  mem.failsOf = BUILD
   mem.fails = failsBefore + 1
   save()
+  /* native ลืมรุ่นสำรองทุกครั้งที่ถอยรุ่น ต้องยืนยันรุ่นที่เคยใช้ได้ก่อนสลับไปไหนต่อ
+     ไม่งั้นถ้ารุ่นถัดไปเสียอีก จะตกไปถึงรุ่นแรกที่ติดมากับแอป */
+  if (mem.good === BUILD) call('notifyAppReady').catch(function () {})
 
   var api = { build: BUILD, ready: mem.pending ? mem.pending.version : 0, check: check, apply: apply }
   window.__tmsAppUpdate = api
@@ -94,7 +107,11 @@
     window.dispatchEvent(new Event('tms-app-update'))
   }
 
-  function mayTry(version) { return (mem.tries[version] || 0) < MAX_TRIES }
+  function mayTry(version) {
+    var r = mem.rest
+    if (r && r.version === version && Date.now() < r.until && r.until - Date.now() <= RETRY_MS) return false
+    return (mem.tries[version] || 0) < MAX_TRIES
+  }
 
   /* ===== เช็คและโหลด ===== */
   function older(a, b) {
@@ -175,16 +192,21 @@
   var healthy = false
   function markHealthy() {
     healthy = true
-    mem.fails = 0
     mem.good = BUILD
     save()
     call('notifyAppReady').catch(function () { healthy = false })
+  }
+  function clearFails() {
+    if (!mem.fails) return
+    mem.fails = 0
+    save()
   }
   setInterval(function () {
     var now = Date.now()
     if (!up()) upSince = 0
     else if (!upSince) upSince = now
     else if (!healthy && now - upSince >= HEALTHY_MS) markHealthy()
+    else if (healthy && now - upSince >= STEADY_MS) clearFails()
 
     var isSick = sick()
     if (isSick && mem.pending && mayTry(mem.pending.version)) apply().catch(function () {})
@@ -194,7 +216,10 @@
   document.addEventListener('visibilitychange', function () {
     if (document.visibilityState === 'visible') check().catch(function () {})
     /* พับแอปก่อนครบเวลา ตัวจับเวลาหยุดเดิน ถ้าหน้าขึ้นแล้วให้ถือว่าใช้ได้ ไม่งั้นถูกถอยรุ่นฟรี */
-    else if (!healthy && upSince) markHealthy()
+    else if (upSince) {
+      if (!healthy) markHealthy()
+      clearFails()
+    }
   })
 
   /* ===== ลำดับตอนเปิด ===== */

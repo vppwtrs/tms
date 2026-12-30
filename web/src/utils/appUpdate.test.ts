@@ -58,6 +58,7 @@ afterEach(() => {
   listeners.forEach(([t, l]) => document.removeEventListener(t, l))
   vi.clearAllTimers()
   vi.useRealTimers()
+  vi.restoreAllMocks()
   vi.unstubAllGlobals()
   delete win.Capacitor
   delete win.__tmsAppUpdate
@@ -110,7 +111,7 @@ describe('ตัวอัปเดตในแอป', () => {
   })
 
   it('ครั้งก่อนค้าง: เช็คให้จบก่อนเริ่มแอป และใช้รุ่นแก้โดยไม่แตะโค้ดที่ค้าง', async () => {
-    localStorage.setItem(KEY, JSON.stringify({ fails: 1, good: 100 }))
+    localStorage.setItem(KEY, JSON.stringify({ fails: 1, failsOf: 100, good: 100 }))
     feed = () => new Promise((r) => setTimeout(() => r({ version: 200, file: 'tms-200.zip', checksum: SUM }), 6000))
     open(100)
     await tick(5000)
@@ -122,7 +123,7 @@ describe('ตัวอัปเดตในแอป', () => {
   })
 
   it('ครั้งก่อนค้างแต่ไม่มีเน็ต: เปิดแอปต่อได้เลย', async () => {
-    localStorage.setItem(KEY, JSON.stringify({ fails: 3 }))
+    localStorage.setItem(KEY, JSON.stringify({ fails: 3, failsOf: 100 }))
     feed = () => Promise.reject(new Error('offline'))
     open(100)
     await tick(100)
@@ -130,7 +131,7 @@ describe('ตัวอัปเดตในแอป', () => {
   })
 
   it('รุ่นที่ยังไม่เคยใช้ได้รอไม่เกิน 4 วินาที ไม่ชนเวลาถอยรุ่นของ native', async () => {
-    localStorage.setItem(KEY, JSON.stringify({ fails: 5, good: 90 }))
+    localStorage.setItem(KEY, JSON.stringify({ fails: 5, failsOf: 100, good: 90 }))
     bundleId = 'b100'
     feed = () => new Promise(() => {})
     open(100)
@@ -185,13 +186,51 @@ describe('ตัวอัปเดตในแอป', () => {
     expect(fetch).toHaveBeenCalledTimes(3)
   })
 
-  it('ใช้ได้แล้วล้างตัวนับการเปิดไม่ขึ้น', async () => {
+  it('ใช้ได้ครบ 2 นาทีแล้วล้างตัวนับ แต่ค้างก่อนนั้นยังนับอยู่', async () => {
     open(100)
-    expect(mem().fails).toBe(1)
+    await tick()
+    render()
+    await tick(9000)
+    expect(mem()).toMatchObject({ fails: 1, good: 100 })
+    await tick(120_000)
+    expect(mem().fails).toBe(0)
+  })
+
+  it('พับแอปได้ตามปกติ: ล้างตัวนับ', async () => {
+    open(100)
     await tick()
     render()
     await tick(5000)
-    expect(mem()).toMatchObject({ fails: 0, good: 100 })
+    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden')
+    document.dispatchEvent(new Event('visibilitychange'))
+    expect(mem().fails).toBe(0)
+  })
+
+  it('เพิ่งถูกถอยรุ่น: ยืนยันรุ่นเดิมทันที ไม่เด้งกลับไปรุ่นเสีย และรับรุ่นที่ใหม่กว่าได้', async () => {
+    const rolledBack = { pending: { id: 'b300', version: 300 }, tries: { 300: 1 }, fails: 1, failsOf: 300, good: 200 }
+    localStorage.setItem(KEY, JSON.stringify(rolledBack))
+    feed = latest(300)
+    open(200)
+    expect(did('notifyAppReady')).toHaveLength(1)
+    await tick()
+    expect(appStarted()).toBe(true)
+    render()
+    await tick(5000)
+    expect(did('set')).toHaveLength(0)
+    expect(did('download')).toHaveLength(0)
+    feed = latest(400)
+    expect(await win.__tmsAppUpdate?.check()).toBe('ready')
+  })
+
+  it('รุ่นที่ถูกถอย ลองซ้ำได้อีกครั้งหลังพัก 1 ชั่วโมง', async () => {
+    localStorage.setItem(KEY, JSON.stringify({ pending: { id: 'b300', version: 300 }, tries: { 300: 1 }, good: 200 }))
+    feed = latest(300)
+    open(200)
+    await tick()
+    render()
+    expect(await win.__tmsAppUpdate?.check()).toBe('bad')
+    await tick(61 * 60_000)
+    expect(did('download')).toHaveLength(1)
   })
 })
 
