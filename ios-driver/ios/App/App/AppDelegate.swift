@@ -64,8 +64,9 @@ final class FreezeWatchdog {
     }
 
     private func tick(_ window: UIWindow?) {
-        // กล่องยืนยันของหน้าเว็บ กล้อง หรือหน้าขอสิทธิ์ หยุดหน้าเว็บไว้ตามปกติ ไม่ใช่ค้าง
-        guard UIApplication.shared.applicationState == .active,
+        // กล่องยืนยันของหน้าเว็บหรือกล้องหยุดหน้าเว็บไว้ตามปกติ ไม่ใช่ค้าง
+        // ส่วนหน้าขอสิทธิ์ของ iOS (แอปเป็น inactive) ไม่ได้หยุดหน้าเว็บ จึงยังต้องเฝ้าต่อ
+        guard UIApplication.shared.applicationState != .background,
               let window = window,
               let page = window.rootViewController as? CAPBridgeViewController,
               page.presentedViewController == nil,
