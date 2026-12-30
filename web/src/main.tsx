@@ -2,6 +2,8 @@ import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { BrowserRouter } from 'react-router-dom'
 import { ToastProvider } from './context/ToastContext'
+import { FreshBoundary, LoadFailed, UpdateBar } from './components/FreshApp'
+import { recover } from './utils/freshApp'
 import { fitToScreen } from './utils/viewportZoom'
 import './styles/tokens.css'
 import './styles/base.css'
@@ -135,17 +137,22 @@ async function boot(): Promise<void> {
 
   createRoot(document.getElementById('root')!).render(
     <StrictMode>
-      <BrowserRouter basename={ROUTER_BASE}>
-        <Provider>
-          <ToastProvider>
-            <App />
-          </ToastProvider>
-        </Provider>
-      </BrowserRouter>
+      <UpdateBar />
+      <FreshBoundary>
+        <BrowserRouter basename={ROUTER_BASE}>
+          <Provider>
+            <ToastProvider>
+              <App />
+            </ToastProvider>
+          </Provider>
+        </BrowserRouter>
+      </FreshBoundary>
     </StrictMode>,
   )
 }
 
-void boot()
+boot().catch((e: unknown) => {
+  if (!recover(e)) createRoot(document.getElementById('root')!).render(<LoadFailed />)
+})
 
 fitToScreen()

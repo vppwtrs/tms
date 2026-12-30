@@ -68,8 +68,10 @@ self.addEventListener('fetch', (event) => {
 
   // navigation → network-first
   if (request.mode === 'navigate') {
+    /* no-cache = ถามเซิร์ฟเวอร์ทุกครั้ง หน้าเก่าในแคช (Pages ให้ 10 นาที)
+       ชี้ไปไฟล์ที่ถูกลบแล้วหลังขึ้นรุ่นใหม่ เปิดมาจะเป็นจอขาว */
     event.respondWith(
-      fetch(request)
+      fetch(request.url, { cache: 'no-cache', credentials: 'same-origin' })
         .then((res) => {
           const copy = res.clone()
           caches.open(CACHE).then((cache) => cache.put(INDEX, copy)).catch(() => {})

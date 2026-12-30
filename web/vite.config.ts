@@ -85,12 +85,31 @@ const demoAliases = ['myjobs', 'auth', 'tmsAuth', 'storage', 'tracking', 'pod', 
    ตั้งผ่าน VITE_BASE ใน workflow — เว้นว่างตอน dev และตอน build ลง server ของตัวเอง */
 const base = process.env.VITE_BASE ?? '/'
 
+/* ไฟล์ที่ import วนกันรันผิดลำดับได้ ตัวแปรยังไม่มีค่าแล้วแอปล้มเป็นจอขาวตั้งแต่เปิด
+   (เกิดกับเว็บจริง 30 ธ.ค. 69) เทสต์กับ tsc จับไม่ได้ จึงให้ build ล้มแทน */
+function noChunkCycles(): Plugin {
+  return {
+    name: 'no-chunk-cycles',
+    generateBundle(_opts, bundle) {
+      const done = new Set<string>()
+      const walk = (f: string, path: string[]): void => {
+        if (path.includes(f)) this.error(`ไฟล์ import วนกัน: ${[...path.slice(path.indexOf(f)), f].join(' -> ')}`)
+        const c = bundle[f]
+        if (done.has(f) || c?.type !== 'chunk') return
+        for (const i of c.imports) walk(i, [...path, f])
+        done.add(f)
+      }
+      Object.keys(bundle).forEach((f) => walk(f, []))
+    },
+  }
+}
+
 export default defineConfig(({ mode }) => ({
   base,
   resolve: {
     alias: mode === 'demo' ? demoAliases : [],
   },
-  plugins: [react(), cspPlugin()],
+  plugins: [react(), cspPlugin(), noChunkCycles()],
   server: { port: 5173 },
   build: {
     target: 'es2019',
@@ -106,6 +125,8 @@ export default defineConfig(({ mode }) => ({
              ทริป รวมเข้า vendor เท่ากับให้ทุกคนที่เปิดแอปโหลดของหนัก ~1MB ที่ไม่ได้ใช้ */
           if (id.includes('node_modules/exceljs')) return 'xlsx'
           if (id.includes('node_modules')) return 'vendor'
+          /* ชั้นล็อกอินกับ Supabase อยู่ก้อนเดียวกัน ปล่อยให้แบ่งเองแล้วได้สองก้อนที่ import วนกัน */
+          if (/\/src\/(api\/(supabase|auth|tmsAuth)|context\/CloudAuthContext)\.tsx?$/.test(id)) return 'core'
           return undefined
         }
       }

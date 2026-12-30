@@ -27,6 +27,22 @@
           document.documentElement.style.display = 'none'
         }
 
+        /* หน้าเก่าในแคชชี้ไปไฟล์หลักที่ถูกลบแล้วหลังขึ้นรุ่นใหม่ = จอขาว และโค้ดของแอปไม่ทันได้ทำงาน
+           ดึงหน้าใหม่แล้วโหลดซ้ำให้นาทีละครั้ง (คีย์เดียวกับ src/utils/freshApp.ts) */
+        window.addEventListener('error', function (e) {
+          var s = e.target
+          if (!s || s.tagName !== 'SCRIPT' || s.src.indexOf('/assets/') < 0 || !navigator.onLine) return
+          try {
+            var last = Number(sessionStorage.getItem('tms-fresh-reload'))
+            if (last && Math.abs(Date.now() - last) < 60000) return
+            sessionStorage.setItem('tms-fresh-reload', String(Date.now()))
+          } catch (err) {
+            return
+          }
+          var again = function () { location.reload() }
+          fetch(s.src.split('assets/')[0], { cache: 'reload' }).then(again, again)
+        }, true)
+
         try {
           var t = localStorage.getItem('tms-theme')
           /* ยังไม่เคยเลือกเอง = โหมดสว่าง ไม่ตามการตั้งค่าเครื่อง
