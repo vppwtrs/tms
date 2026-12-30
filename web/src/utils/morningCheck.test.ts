@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import {
-  CHECK_ITEMS, CHECK_SHOTS, issueShot, listGap, requiredShots, shotLabel, type Answers,
+  CHECK_ITEMS, CHECK_SHOTS, checkCards, issueShot, listGap, requiredShots, shotLabel, type Answers, type CheckVehicle,
 } from './morningCheck'
 
-const info = { backup: 'none', odometer: '12,345' }
+const info = { vehicle: '9', backup: 'none', odometer: '12,345' }
 const allOk = (): Answers => Object.fromEntries(CHECK_ITEMS.map((i) => [i.id, { v: 'ok' as const, note: '' }]))
 
 describe('morningCheck', () => {
@@ -16,7 +16,16 @@ describe('morningCheck', () => {
     expect(CHECK_SHOTS).toHaveLength(6)
     expect(new Set(CHECK_ITEMS.map((i) => i.id)).size).toBe(13)
   })
+  it('การ์ด: รถของเที่ยวมาก่อน แล้วคันอื่นที่เราตรวจ ไม่รวมคันที่คนอื่นตรวจ', () => {
+    const v = (id: number, mine: boolean): CheckVehicle =>
+      ({ id, plate_no: `P${id}`, checked_at: mine ? 'x' : null, checked_by: null, mine, answers: null })
+    const all = [v(1, true), v(2, false), v(3, false)]
+    expect(checkCards(all, 3).map((x) => x.id)).toEqual([3, 1])
+    expect(checkCards(all, 1).map((x) => x.id)).toEqual([1])
+    expect(checkCards(all, undefined).map((x) => x.id)).toEqual([1])
+  })
   it('หัวฟอร์มต้องครบ', () => {
+    expect(listGap({ ...info, vehicle: '' }, allOk(), () => true)).toContain('ทะเบียน')
     expect(listGap({ ...info, backup: '' }, allOk(), () => true)).toContain('สำรอง')
     expect(listGap({ ...info, odometer: '0' }, allOk(), () => true)).toContain('เลขไมล์')
   })

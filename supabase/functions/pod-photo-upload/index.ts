@@ -32,14 +32,17 @@ Deno.serve(async (req) => {
     const file = form?.get('file')
     /* รูประดับเที่ยว (ใบเสร็จน้ำมัน / หน้าปัดเลขไมล์ / แจ้งปัญหา / ตรวจรถตอนเช้า) — ส่ง trip_id + folder แทน order_id
        key = <folder>/<trip_id>/<uuid>.<ext>  ด่านสิทธิ์ = RPC trip_photo_can_write
-       ยกเว้น morning ใช้ vehicle_check_can_upload (เที่ยวต้องยังไม่จบ) */
+       ยกเว้น morning: ไม่ส่ง trip_id มา ด่าน = vehicle_check_driver (ต้องเป็นคนขับ)
+       key = morning/d<driver_id>/<uuid>.<ext>
+       ถ้ายังส่ง trip_id (แอปรุ่นก่อน) ใช้ vehicle_check_can_upload (เที่ยวต้องยังไม่จบ) */
     const folder = String(form?.get('folder') ?? '')
     const tripId = Number(form?.get('trip_id'))
     const tripMode = folder !== ''
+    const byDriver = folder === 'morning' && !form?.has('trip_id')
 
     if (tripMode) {
       if (!TRIP_FOLDERS.has(folder)) return json({ error: 'folder ไม่ถูกต้อง' }, 400)
-      if (!Number.isFinite(tripId) || tripId <= 0) return json({ error: 'trip_id ไม่ถูกต้อง' }, 400)
+      if (!byDriver && (!Number.isFinite(tripId) || tripId <= 0)) return json({ error: 'trip_id ไม่ถูกต้อง' }, 400)
     } else if (!Number.isFinite(orderId) || orderId <= 0) return json({ error: 'order_id ไม่ถูกต้อง' }, 400)
     if (!(file instanceof File)) return json({ error: 'ไม่มีไฟล์รูป' }, 400)
 
@@ -49,16 +52,16 @@ Deno.serve(async (req) => {
     if (file.size > MAX_BYTES) return json({ error: 'ไฟล์ใหญ่เกิน 15 MB' }, 413)
 
     const caller = callerClient(authorization)
-    const { data: allowed, error } = tripMode
+    const { data: allowed, error } = byDriver ? await caller.rpc('vehicle_check_driver') : tripMode
       ? await caller.rpc(folder === 'morning' ? 'vehicle_check_can_upload' : 'trip_photo_can_write', { p_trip_id: tripId })
       : await caller.rpc('pod_can_write', { p_order_id: orderId })
     if (error) return json({ error: error.message }, 400)
     if (!allowed) {
-      return json({ error: tripMode ? 'ไม่มีสิทธิ์แนบรูปเข้าเที่ยวนี้' : 'ไม่มีสิทธิ์แนบรูปเข้าหลักฐานของออเดอร์นี้ หรือออเดอร์ยังไม่ปิดงาน' }, 403)
+      return json({ error: byDriver ? 'เฉพาะคนขับส่งรูปตรวจรถได้' : tripMode ? 'ไม่มีสิทธิ์แนบรูปเข้าเที่ยวนี้' : 'ไม่มีสิทธิ์แนบรูปเข้าหลักฐานของออเดอร์นี้ หรือออเดอร์ยังไม่ปิดงาน' }, 403)
     }
 
     const key = tripMode
-      ? `${folder}/${tripId}/${crypto.randomUUID()}.${ext}`
+      ? `${folder}/${byDriver ? `d${allowed}` : tripId}/${crypto.randomUUID()}.${ext}`
       : `${orderId}/${crypto.randomUUID()}.${ext}`
     await r2Put(key, await file.arrayBuffer(), file.type)
 

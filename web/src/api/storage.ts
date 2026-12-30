@@ -59,17 +59,20 @@ export type TripPhotoFolder = 'fuel' | 'odometer' | 'issue' | 'morning'
 
 /** รูประดับเที่ยว — บีบก่อนแล้วอัปผ่าน Edge Function ตัวเดียวกับ POD
  *  key = <folder>/<tripId>/<uuid>.<ext>  สิทธิ์เช็คด้วย trip_photo_can_write */
-export async function uploadTripPhoto(tripId: number | string, folder: TripPhotoFolder, file: File): Promise<string> {
+export async function uploadTripPhoto(tripId: number | string | null, folder: TripPhotoFolder, file: File): Promise<string> {
   const img = await compressFile(file)
   URL.revokeObjectURL(img.url)
   const form = new FormData()
-  form.append('trip_id', String(tripId))
+  if (tripId !== null) form.append('trip_id', String(tripId))
   form.append('folder', folder)
   form.append('kind', img.ext)
   form.append('file', new Blob([img.blob], { type: img.type }), `photo.${img.ext}`)
   const out = await callFn<{ path: string }>('pod-photo-upload', { body: form })
   return out.path
 }
+
+/** รูปตรวจรถตอนเช้า — ผูกกับคนขับที่ล็อกอิน ไม่ต้องมีเที่ยว  key = morning/d<driverId>/<uuid>.<ext> */
+export const uploadCheckPhoto = (file: File): Promise<string> => uploadTripPhoto(null, 'morning', file)
 
 /** ขอลิงก์อ่านรูป — ต้องมี orderId ด้วย เพราะฝั่ง Edge Function เช็คสิทธิ์ผ่าน pod_of_order */
 export async function podPhotoUrl(orderId: number, path: string): Promise<string> {

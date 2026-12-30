@@ -1,5 +1,5 @@
 /** แทน api/vehicleChecks — ผลตรวจอยู่ใน localStorage ของแท็บ ไม่มีฐานปลายทาง */
-import type { MorningRecord } from '../utils/morningCheck'
+import type { CheckVehicle, MorningRecord } from '../utils/morningCheck'
 import type { BackupDriver, SaveMorningInput, VehicleCheckRow } from './../api/vehicleChecks'
 
 export type { BackupDriver, SaveMorningInput, VehicleCheckRow }
@@ -7,8 +7,20 @@ export type { BackupDriver, SaveMorningInput, VehicleCheckRow }
 const key = (vehicleId: number): string =>
   `tms-demo-morning|${vehicleId}|${new Date().toLocaleDateString('sv-SE')}`
 
-export async function loadMorning(_tripId: number, vehicleId: number): Promise<MorningRecord | null> {
+/* ชุดเดียวกับรถใน dataset.ts */
+const PLATES: [number, string][] = [
+  [1, '1กก 1111 สมมติ'], [2, '2ขข 2222 สมมติ'], [3, '3คค 3333 สมมติ'], [4, '4งง 4444 สมมติ'],
+]
+
+const load = (vehicleId: number): MorningRecord | null => {
   try { return JSON.parse(localStorage.getItem(key(vehicleId)) ?? 'null') as MorningRecord | null } catch { return null }
+}
+
+export async function listCheckVehicles(): Promise<CheckVehicle[]> {
+  return PLATES.map(([id, plate_no]) => {
+    const r = load(id)
+    return { id, plate_no, checked_at: r?.at ?? null, checked_by: r?.driver ?? null, mine: !!r, answers: r?.answers ?? null }
+  })
 }
 
 export async function listBackupDrivers(): Promise<BackupDriver[]> {

@@ -34,3 +34,5 @@ export type TripPhotoFolder = 'fuel' | 'odometer' | 'issue' | 'morning'
 export async function uploadTripPhoto(tripId: number | string, folder: TripPhotoFolder, file: File): Promise<string> {
   return `${folder}/${tripId}/demo-${Date.now()}-${file.name}`
 }
+
+export const uploadCheckPhoto = (file: File): Promise<string> => uploadTripPhoto('d1', 'morning', file)

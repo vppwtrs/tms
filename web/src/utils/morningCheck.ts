@@ -46,9 +46,10 @@ export const CHECK_SHOTS: { id: string; label: string }[] = [
   { id: 'cabin', label: 'ด้านในห้องโดยสาร' },
 ]
 
-/** หัวฟอร์ม — วันที่ ทะเบียน และคนขับหลักแอปรู้อยู่แล้ว คนขับกรอกแค่สองช่องนี้
+/** หัวฟอร์ม — วันที่กับคนขับหลักแอปรู้อยู่แล้ว
+ *  vehicle = id รถ มีเที่ยวแล้วเลือกรถของเที่ยวไว้ให้ก่อน · ว่าง = ยังไม่เลือก
  *  backup = id คนขับ หรือ 'none' เมื่อไม่มี · ว่าง = ยังไม่เลือก */
-export interface TripInfo { backup: string; odometer: string }
+export interface TripInfo { vehicle: string; backup: string; odometer: string }
 export const NO_BACKUP = 'ไม่มีคนขับสำรอง'
 
 export interface Answer { v: Verdict; note: string }
@@ -70,6 +71,7 @@ export const requiredShots = (a: Answers, hasShot: HasShot): string[] =>
 
 /** สิ่งที่ยังขาดในหน้าตรวจรายการ — null คือไปถ่ายรูปต่อได้ */
 export function listGap(info: TripInfo, a: Answers, hasShot: HasShot): string | null {
+  if (!info.vehicle) return 'เลือกทะเบียนรถ'
   if (!info.backup) return 'เลือกพนักงานขับรถสำรอง'
   if (parseKm(info.odometer) === null) return 'กรอกเลขไมล์ปัจจุบัน'
   const left = CHECK_ITEMS.filter((i) => !a[i.id]).length
@@ -88,3 +90,18 @@ export const shotLabel = (id: string): string =>
 
 /** ผลตรวจของวันนี้เท่าที่จอคนขับต้องรู้ */
 export interface MorningRecord { at: string; driver: string; answers: Answers }
+
+/** รถในช่องเลือกทะเบียน พร้อมผลตรวจวันนี้ (checked_at null = ยังไม่มีใครตรวจ)
+ *  answers null = คนอื่นตรวจ และไม่ใช่รถในเที่ยวของเรา */
+export interface CheckVehicle {
+  id: number
+  plate_no: string
+  checked_at: string | null
+  checked_by: string | null
+  mine: boolean
+  answers: Answers | null
+}
+
+/** รถที่ต้องขึ้นการ์ดในเมนูตรวจรถ: รถของเที่ยววันนี้ก่อน ตามด้วยคันอื่นที่เราตรวจแล้ว */
+export const checkCards = (all: CheckVehicle[], tripVehicle: number | undefined): CheckVehicle[] =>
+  [...all.filter((v) => v.id === tripVehicle), ...all.filter((v) => v.mine && v.id !== tripVehicle)]

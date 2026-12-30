@@ -1,11 +1,11 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
-import { supabase, unwrap, unwrapMaybe } from './supabase.js'
+import { supabase, unwrap } from './supabase.js'
 import { callFn } from './storage.js'
-import type { Answers, MorningRecord } from '../utils/morningCheck'
+import type { Answers, CheckVehicle, MorningRecord } from '../utils/morningCheck'
 
 /**
- * ผลตรวจรถตอนเช้า — คนขับเขียนผ่าน save_vehicle_check เท่านั้น ฝั่ง ops อ่านด้วย dispatch.view
- * รูปอยู่บน Cloudflare R2 ใต้ morning/<tripId>/ อัปด้วย uploadTripPhoto แล้วส่งแค่ path มาบันทึก
+ * ผลตรวจรถตอนเช้า — คนขับเขียนผ่าน save_vehicle_check_for เท่านั้น ฝั่ง ops อ่านด้วย dispatch.view
+ * รูปอยู่บน Cloudflare R2 ใต้ morning/d<driverId>/ อัปด้วย uploadCheckPhoto แล้วส่งแค่ path มาบันทึก
  */
 
 /* ตารางนี้ยังไม่อยู่ใน database.generated.ts — แบบเดียวกับ trip_checkpoints */
@@ -14,7 +14,6 @@ const db = supabase as unknown as SupabaseClient
 export interface BackupDriver { id: number; name: string }
 
 export interface SaveMorningInput {
-  tripId: number
   vehicleId: number
   driver: string
   odometer: number
@@ -36,16 +35,16 @@ export interface VehicleCheckRow {
   created_at: string
 }
 
-/** ผลตรวจวันนี้ของรถในเที่ยวนี้ — null คือยังไม่ตรวจ */
-export const loadMorning = (tripId: number, _vehicleId: number): Promise<MorningRecord | null> =>
-  unwrapMaybe<MorningRecord>(db.rpc('vehicle_check_today', { p_trip_id: tripId }))
+/** ทะเบียนทั้งหมดพร้อมผลตรวจวันนี้ */
+export const listCheckVehicles = (): Promise<CheckVehicle[]> =>
+  unwrap<CheckVehicle[]>(db.rpc('vehicle_check_options'))
 
 export const listBackupDrivers = (): Promise<BackupDriver[]> =>
   unwrap<BackupDriver[]>(db.rpc('backup_driver_options'))
 
 export const saveMorning = (r: SaveMorningInput): Promise<MorningRecord> =>
-  unwrap<MorningRecord>(db.rpc('save_vehicle_check', {
-    p_trip_id: r.tripId, p_odometer_km: r.odometer, p_backup_driver_id: r.backupId,
+  unwrap<MorningRecord>(db.rpc('save_vehicle_check_for', {
+    p_vehicle_id: r.vehicleId, p_odometer_km: r.odometer, p_backup_driver_id: r.backupId,
     p_answers: r.answers, p_photos: r.photos,
   }))
 
