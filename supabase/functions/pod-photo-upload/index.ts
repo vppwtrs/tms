@@ -15,7 +15,7 @@ const EXT: Record<string, string> = {
   'image/png': 'png',
   'image/webp': 'webp',
 }
-const TRIP_FOLDERS = new Set(['fuel', 'odometer', 'issue'])
+const TRIP_FOLDERS = new Set(['fuel', 'odometer', 'issue', 'morning'])
 const MAX_BYTES = 15 * 1024 * 1024
 
 Deno.serve(async (req) => {
@@ -30,8 +30,9 @@ Deno.serve(async (req) => {
     const orderId = Number(form?.get('order_id'))
     const kind = String(form?.get('kind') ?? '')
     const file = form?.get('file')
-    /* รูประดับเที่ยว (ใบเสร็จน้ำมัน / หน้าปัดเลขไมล์ / แจ้งปัญหา) — ส่ง trip_id + folder แทน order_id
-       key = <folder>/<trip_id>/<uuid>.<ext>  ด่านสิทธิ์ = RPC trip_photo_can_write */
+    /* รูประดับเที่ยว (ใบเสร็จน้ำมัน / หน้าปัดเลขไมล์ / แจ้งปัญหา / ตรวจรถตอนเช้า) — ส่ง trip_id + folder แทน order_id
+       key = <folder>/<trip_id>/<uuid>.<ext>  ด่านสิทธิ์ = RPC trip_photo_can_write
+       ยกเว้น morning ใช้ vehicle_check_can_upload (เที่ยวต้องยังไม่จบ) */
     const folder = String(form?.get('folder') ?? '')
     const tripId = Number(form?.get('trip_id'))
     const tripMode = folder !== ''
@@ -49,7 +50,7 @@ Deno.serve(async (req) => {
 
     const caller = callerClient(authorization)
     const { data: allowed, error } = tripMode
-      ? await caller.rpc('trip_photo_can_write', { p_trip_id: tripId })
+      ? await caller.rpc(folder === 'morning' ? 'vehicle_check_can_upload' : 'trip_photo_can_write', { p_trip_id: tripId })
       : await caller.rpc('pod_can_write', { p_order_id: orderId })
     if (error) return json({ error: error.message }, 400)
     if (!allowed) {

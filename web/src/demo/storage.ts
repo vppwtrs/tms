@@ -28,7 +28,7 @@ export async function removePodPhotos(paths: string[]): Promise<number> {
   return n
 }
 
-export type TripPhotoFolder = 'fuel' | 'odometer' | 'issue'
+export type TripPhotoFolder = 'fuel' | 'odometer' | 'issue' | 'morning'
 
 /** เดโม: ไม่อัปจริง คืน path ปลอมให้ไหลต่อได้ */
 export async function uploadTripPhoto(tripId: number | string, folder: TripPhotoFolder, file: File): Promise<string> {

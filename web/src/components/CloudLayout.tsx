@@ -57,6 +57,7 @@ export const NAV: NavGroup[] = [
       { to: '/labels', label: 'พิมพ์ฉลาก', icon: IconPrinter, perm: 'labels.print' },
       { to: '/delivery-documents', label: 'พิมพ์ใบส่งสินค้า', icon: IconPrinter, perm: 'documents.print' },
       { to: '/dispatch', label: 'แผนงานขนส่ง', icon: IconRoute, perm: 'dispatch.view' },
+      { to: '/vehicle-checks', label: 'ผลตรวจรถ', icon: IconClipboard, perm: 'dispatch.view' },
       { to: '/tracking', label: 'ติดตามรถ', icon: IconPin, perm: ['tracking.view', 'myjobs.view'] },
       { to: '/reports', label: 'รายงาน', icon: IconReport, perm: 'reports.view' },
     ],

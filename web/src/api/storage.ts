@@ -19,7 +19,7 @@ import { compressFile } from '../utils/image.js'
 const FUNCTIONS_BASE = `${import.meta.env.VITE_SUPABASE_URL as string}/functions/v1`
 const ANON = import.meta.env.VITE_SUPABASE_ANON_KEY as string
 
-async function callFn<T>(name: string, init: { body: BodyInit; contentType?: string }): Promise<T> {
+export async function callFn<T>(name: string, init: { body: BodyInit; contentType?: string }): Promise<T> {
   const { data: s } = await supabase.auth.getSession()
   const token = s.session?.access_token
   if (!token) throw new DataError('401', 'เซสชันหมดอายุ กรุณาเข้าสู่ระบบใหม่')
@@ -55,7 +55,7 @@ export async function uploadPodPhoto(
   return out.path
 }
 
-export type TripPhotoFolder = 'fuel' | 'odometer' | 'issue'
+export type TripPhotoFolder = 'fuel' | 'odometer' | 'issue' | 'morning'
 
 /** รูประดับเที่ยว — บีบก่อนแล้วอัปผ่าน Edge Function ตัวเดียวกับ POD
  *  key = <folder>/<tripId>/<uuid>.<ext>  สิทธิ์เช็คด้วย trip_photo_can_write */

@@ -34,6 +34,7 @@ const CloudLabels = lazy(() => import('./pages/CloudLabels'))
 const CloudDeliveryDocuments = lazy(() => import('./pages/CloudDeliveryDocuments'))
 const CloudDeliveryDocumentsArchive = lazy(() => import('./pages/CloudDeliveryDocumentsArchive'))
 const CloudDispatch = lazy(() => import('./pages/CloudDispatch'))
+const CloudVehicleChecks = lazy(() => import('./pages/CloudVehicleChecks'))
 const CloudTracking = lazy(() => import('./pages/CloudTracking'))
 const CloudReports = lazy(() => import('./pages/CloudReports'))
 const NotFound = lazy(() => import('./pages/NotFound'))
@@ -140,6 +141,7 @@ export default function AppCloud(): React.JSX.Element {
           <Route path="/delivery-documents" element={<RequirePermission permission="documents.print"><CloudDeliveryDocuments /></RequirePermission>} />
           <Route path="/delivery-documents/archive" element={<RequirePermission permission="documents.print"><CloudDeliveryDocumentsArchive /></RequirePermission>} />
           <Route path="/dispatch" element={<RequirePermission permission="dispatch.view"><CloudDispatch /></RequirePermission>} />
+          <Route path="/vehicle-checks" element={<RequirePermission permission="dispatch.view"><CloudVehicleChecks /></RequirePermission>} />
           {/* ผู้วางแผนงานเข้าด้วย tracking.view · คนขับเข้าด้วย myjobs.view เห็นเฉพาะเส้นทางของตัวเอง ซึ่งบังคับที่ฝั่ง SQL */}
           <Route path="/tracking" element={<RequirePermission permission={['tracking.view', 'myjobs.view']}><CloudTracking /></RequirePermission>} />
           <Route path="/reports" element={<RequirePermission permission="reports.view"><CloudReports /></RequirePermission>} />

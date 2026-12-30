@@ -22,10 +22,13 @@ export function CameraCapture({
      ทั้งที่คนถ่ายยืนอยู่ที่เดิม ถือของอยู่ และกล้องก็ได้รับอนุญาตไปแล้ว */
   stage = false,
   stamp,
+  liveOnly = false,
 }: {
   onCapture: (img: CompressedImage) => void
   disabled?: boolean
   stage?: boolean
+  /** ซ่อนช่องแนบรูปจากเครื่อง — งานที่ต้องเป็นรูปถ่ายสดเท่านั้น */
+  liveOnly?: boolean
   /* บรรทัดที่จะประทับมุมขวาล่างของรูป (ร้าน วันเวลา พิกัด) — ประทับตอนบีบ
      รูปที่หลุดออกจากฐานไปแล้วจึงยังบอกได้เองว่าเป็นของงานไหน
      ส่งเป็นฟังก์ชันได้ และควรส่งแบบนั้นเมื่อมีเวลาอยู่ในนั้น — ค่าที่คำนวณตอน render
@@ -240,7 +243,7 @@ export function CameraCapture({
                   เปิดกล้องอีกครั้ง
                 </Button>
               )}
-              {!supported && (
+              {!supported && !liveOnly && (
                 <label className="btn btn-outline">
                   เลือกรูปจากอุปกรณ์
                   <input
@@ -269,7 +272,7 @@ export function CameraCapture({
         </button>
 
         {/* ทางเลือกสำรอง — จุดที่ยืนถือจอถ่ายไม่ได้ ถ่ายด้วยกล้องเครื่องไว้ก่อนแล้วมาแนบ */}
-        <label className="cam-attach">
+        {!liveOnly && <label className="cam-attach">
           แนบรูปจากอุปกรณ์
           <input
             type="file"
@@ -279,7 +282,7 @@ export function CameraCapture({
             disabled={busy || disabled}
             onChange={(e) => { void pickFiles(e.target.files); e.target.value = '' }}
           />
-        </label>
+        </label>}
       </div>
     )
   }

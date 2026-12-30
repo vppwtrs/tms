@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
   listMyJobs, reloadJob, startTrip, completeTrip, finishReturn, deliverOrder, undoDeliverOrder,
   cancelStop, undoCancelStop,
@@ -25,9 +25,13 @@ import { HistoryStopPod } from '../components/driver/HistoryStopPod'
 import { PodViewModal } from '../components/PodViewModal'
 import { JobFocus } from '../components/driver/JobFocus'
 import { RangeCalendar, shortThai } from '../components/driver/RangeCalendar'
+import { MorningCheck } from '../components/driver/MorningCheck'
+import { loadMorning } from '../api/vehicleChecks'
+import { failedItems, type MorningRecord } from '../utils/morningCheck'
 import { PodSheet } from '../components/driver/PodSheet'
 import { IssueSheet } from '../components/driver/IssueSheet'
 import {
+  IconClipboard,
   IconAlert, IconCalendar, IconChevronLeft, IconCheck, IconClock, IconChevronRight, IconKey, IconLogout, IconMoon, IconSun, IconTruck, IconUsers,
 } from '../components/icons'
 import { OdoWarning } from '../components/driver/CloseTrip'
@@ -59,7 +63,7 @@ export default function CloudMyJobs(): React.JSX.Element {
   /* แท็บเริ่มต้นปกติคือ 'jobs' — ค่าจาก env มีไว้ให้ CI เปิดตรงไปแท็บที่จะถ่ายรูป
      ตั้งได้เฉพาะตอน build โหมดสาธิต ของจริงไม่เคยมีค่านี้จึงได้ 'jobs' เสมอ */
   const startTab = import.meta.env.VITE_DEMO_TAB
-  const [tab, setTab] = useState<'jobs' | 'history' | 'me'>(
+  const [tab, setTab] = useState<'jobs' | 'check' | 'history' | 'me'>(
     startTab === 'history' || startTab === 'me' ? startTab : 'jobs',
   )
   const [pwOpen, setPwOpen] = useState(false)
@@ -189,6 +193,40 @@ export default function CloudMyJobs(): React.JSX.Element {
     onError: (m) => toast.push('error', m),
     onSaved: (km) => toast.push('success', `บันทึกเลขไมล์ออกรถ ${km.toLocaleString('th-TH')} กม. แล้ว`),
   })
+  /* ตรวจรถตอนเช้า — วันละครั้งต่อรถ อยู่เมนูล่างของตัวเอง แค่เตือน
+     ไม่ขวางรับงานหรือเริ่มเดินทาง (บอสสั่ง 30 ธ.ค. 69) */
+  const navTabs = ['jobs', 'check', 'history', 'me']
+  const [checking, setChecking] = useState<MyJob | null>(null)
+  const [checkOpen, setCheckOpen] = useState(false)
+  const checkJob = live.find((j) => j.vehicle_id === duty?.id && j.status !== 'returning') ?? null
+  /* undefined = ยังไม่รู้ผล (กำลังโหลด/เน็ตหลุด) ต้องไม่ขึ้นเตือนว่ายังไม่ตรวจ · null = ยังไม่ตรวจจริง */
+  const [checked, setChecked] = useState<MorningRecord | null | undefined>(undefined)
+  const [checkErr, setCheckErr] = useState(false)
+  const checkTrip = checkJob?.id
+  const checkVehicle = checkJob?.vehicle_id
+  const loadCheck = useCallback(() => {
+    setCheckErr(false)
+    setChecked(undefined)
+    if (checkTrip === undefined || checkVehicle === undefined) return undefined
+    let alive = true
+    loadMorning(checkTrip, checkVehicle)
+      .then((r) => { if (alive) setChecked(r) }, () => { if (alive) setCheckErr(true) })
+    return () => { alive = false }
+  }, [checkTrip, checkVehicle])
+  /* เปิดแท็บตรวจรถทุกครั้งถามใหม่ — แอปที่เปิดค้างข้ามคืนต้องไม่ค้างผลของเมื่อวาน */
+  useEffect(loadCheck, [loadCheck, tab === 'check'])
+  const checkedFailed = checked ? failedItems(checked.answers) : []
+  const openCheck = (job: MyJob): void => {
+    setChecking(job)
+    setCheckOpen(true)
+  }
+  const checkDone = (rec: MorningRecord): void => {
+    setCheckOpen(false)
+    setChecking(null)
+    setChecked(rec)
+    const n = failedItems(rec.answers).length
+    toast.push(n ? 'warning' : 'success', n ? `บันทึกแล้ว ไม่ปกติ ${n} ข้อ` : 'บันทึกแล้ว ปกติทุกข้อ')
+  }
   /* เด้งเข้าเที่ยวที่วิ่งค้างอยู่ครั้งเดียวตอนเปิดแอป — เงื่อนไขว่าเมื่อไหร่ควรเด้ง
      อยู่ใน autoOpenJob ที่นี่เหลือแค่การสั่งให้จอเปลี่ยน */
   useEffect(() => {
@@ -508,9 +546,9 @@ export default function CloudMyJobs(): React.JSX.Element {
             </>
           ) : (<>
           <h1 className="dv-title">
-            {tab === 'jobs' ? 'งานวันนี้' : tab === 'history' ? 'ประวัติ' : 'ฉัน'}
+            {tab === 'jobs' ? 'งานวันนี้' : tab === 'check' ? 'ตรวจรถ' : tab === 'history' ? 'ประวัติ' : 'ฉัน'}
             {tab !== 'me' && (
-              <span className="dv-sub">{tab === 'jobs' ? fmtLongToday() : 'เที่ยวที่ปิดแล้ว'}</span>
+              <span className="dv-sub">{tab === 'history' ? 'เที่ยวที่ปิดแล้ว' : fmtLongToday()}</span>
             )}
           </h1>
           {tab === 'history' && (
@@ -742,6 +780,41 @@ export default function CloudMyJobs(): React.JSX.Element {
         </div>
       )}
 
+      {tab === 'check' && (loading || (checkJob && checked === undefined && !checkErr) ? <Skeleton height={320} /> : (
+        /* ตรวจรถตอนเช้าอยู่เมนูของตัวเอง — หาเจอเสมอแม้เปิดเที่ยวค้างอยู่ */
+        <div className="dv-page jobs-list">
+          {checkJob && checkErr ? (
+            <ErrorBox message="โหลดผลตรวจวันนี้ไม่สำเร็จ" onRetry={loadCheck} />
+          ) : checkJob ? (
+            <section className="card jc" aria-label="ตรวจรถตอนเช้า">
+              <div className="jc-row">
+                <span className={`chip ${checked && !checkedFailed.length ? 'c-ok' : 'c-wait'}`}>
+                  {!checked ? 'ยังไม่ได้ตรวจ' : checkedFailed.length ? `ไม่ปกติ ${checkedFailed.length} ข้อ` : 'ปกติทุกข้อ'}
+                </span>
+                {checked && <span className="jc-time">{fmtTime(checked.at)}</span>}
+              </div>
+              <div>
+                <div className="jc-no sm">ตรวจรถตอนเช้า</div>
+                <div className="jc-route">
+                  {checked && checkedFailed.length
+                    ? checkedFailed.map((i) => `${i.label}: ${checked.answers[i.id]?.note}`).join(' · ')
+                    : `${checkJob.vehicle_plate}${checked ? ` · ตรวจโดย ${checked.driver}` : ' · ตรวจวันละครั้ง'}`}
+                </div>
+              </div>
+              {!checked && (
+                <button type="button" className="btn pri block" onClick={() => openCheck(checkJob)}>เริ่มตรวจรถ</button>
+              )}
+            </section>
+          ) : (
+            <div className="dv-empty">
+              <span className="dv-empty-ic" aria-hidden><IconClipboard size={40} /></span>
+              <h2>ยังไม่มีรถให้ตรวจ</h2>
+              <p>เมื่อได้รับมอบเที่ยววันนี้ รถที่ต้องตรวจจะขึ้นที่นี่</p>
+            </div>
+          )}
+        </div>
+      ))}
+
       {tab === 'jobs' && (loading ? (
         <Skeleton height={320} />
       ) : live.length === 0 ? (
@@ -878,7 +951,7 @@ export default function CloudMyJobs(): React.JSX.Element {
       {/* แถบล่างจอ — โครงเดียวกับแอปที่คนใช้ทุกวัน ถึงด้วยนิ้วโป้งข้างเดียว
           ไม่ใช่เมนูที่ต้องกดเปิดจากมุมบนซ้ายก่อนถึงจะเห็นว่ามีอะไรบ้าง */}
       <nav className="dv-nav" aria-label="เมนูหลัก"
-        style={{ '--nav-i': tab === 'jobs' ? 0 : tab === 'history' ? 1 : 2 } as React.CSSProperties}>
+        style={{ '--nav-n': navTabs.length, '--nav-i': navTabs.indexOf(tab) } as React.CSSProperties}>
         {/* แถบสีเลื่อนไปอยู่เหนือเมนูที่เลือก — บอกว่าตอนนี้อยู่หน้าไหน */}
         <span className="dv-nav-ind" aria-hidden />
         <button type="button" className={`dv-nav-btn${tab === 'jobs' ? ' is-active' : ''}`}
@@ -888,6 +961,12 @@ export default function CloudMyJobs(): React.JSX.Element {
           <span className="dv-nav-pill" aria-hidden><IconTruck size={22} /></span>
           <span>งาน</span>
           {unread > 0 && <span className="dv-nav-badge" aria-label={`งานใหม่ ${unread}`}>{unread}</span>}
+        </button>
+        <button type="button" className={`dv-nav-btn${tab === 'check' ? ' is-active' : ''}`}
+          aria-current={tab === 'check' ? 'page' : undefined} onClick={() => setTab('check')}>
+          <span className="dv-nav-pill" aria-hidden><IconClipboard size={22} /></span>
+          <span>ตรวจรถ</span>
+          {checkJob && checked === null && <span className="dv-nav-badge" role="img" aria-label="วันนี้ยังไม่ได้ตรวจ">!</span>}
         </button>
         <button type="button" className={`dv-nav-btn${tab === 'history' ? ' is-active' : ''}`}
           aria-current={tab === 'history' ? 'page' : undefined} onClick={() => { setTab('history'); setHistoryJob(null) }}>
@@ -900,6 +979,13 @@ export default function CloudMyJobs(): React.JSX.Element {
           <span>ฉัน</span>
         </button>
       </nav>
+
+      {checking && (
+        /* ร่างผูกกับเที่ยวและวัน — รูปที่อัปแล้วอยู่ใต้เที่ยวเดิม เอาไปใช้กับเที่ยวหรือวันอื่นไม่ได้ */
+        <MorningCheck key={`${checking.vehicle_id}|${checking.id}|${today()}`} open={checkOpen} tripId={checking.id}
+          driver={user?.name ?? ''} vehicle={{ id: checking.vehicle_id, plate: checking.vehicle_plate }}
+          onClose={() => setCheckOpen(false)} onDone={checkDone} />
+      )}
 
       <ChangePasswordModal page open={pwOpen} onClose={() => setPwOpen(false)} onDone={() => setPwOpen(false)} />
 

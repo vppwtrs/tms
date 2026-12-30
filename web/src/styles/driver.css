@@ -283,7 +283,7 @@
   background: var(--surface);
   border-top: 1px solid var(--line-soft);
   box-shadow: var(--dv-shadow-up);
-  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr));
+  display: grid; grid-template-columns: repeat(var(--nav-n, 3), minmax(0, 1fr));
 }
 .is-native-app .dv-nav-btn {
   position: relative; border: 0; background: none; cursor: pointer;
@@ -1082,7 +1082,7 @@
 /* เมนูล่าง: บอกชัดว่าอยู่หน้าไหน — แถบสีเลื่อนตาม + ปุ่มที่เลือกเด้งขึ้นพื้นทึบ */
 .is-native-app .dv-nav-ind {
   position: absolute; top: 2px; left: 12px; height: 4px; border-radius: 999px;
-  width: calc((100% - 24px) / 3 * 0.5);
+  width: calc((100% - 24px) / var(--nav-n, 3) * 0.5);
   transform: translateX(calc((100% * 2) * var(--nav-i, 0) + 50%));
   background: var(--fleet); transition: transform .28s cubic-bezier(.3,1.4,.5,1);
 }

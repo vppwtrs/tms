@@ -1,0 +1,27 @@
+/* ตรวจรถตอนเช้า — ต่อยอดจาก dbk- (driver-break.css) ทุกคลาสขึ้นต้น mc- */
+.mc-group { padding: 14px 16px 4px; }
+.mc-group h2 { margin: 0 0 4px; font-size: 15px; font-weight: 700; }
+.mc-item { border-top: 1px solid #EEF2F7; padding: 10px 0; }
+.mc-q { font-size: 15px; line-height: 1.45; }
+.mc-choice { display: flex; gap: 6px; margin-top: 8px; }
+.mc-choice button { flex: 1 1 0; min-height: 44px; min-width: 0; padding: 0 8px; border-radius: 10px; border: 1.5px solid #C9D2DE; background: #fff; color: #3D4A60; font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }
+.mc-choice .is-ok { background: #1B6E4B; border-color: #1B6E4B; color: #fff; }
+.mc-choice .is-bad { background: #B3261E; border-color: #B3261E; color: #fff; }
+.mc-choice .is-other { background: #7A5300; border-color: #7A5300; color: #fff; }
+.mc-info { padding-bottom: 14px; }
+.mc-info dl { margin: 0; }
+.mc-info dl div { display: flex; justify-content: space-between; gap: 12px; padding: 8px 0; border-top: 1px solid #EEF2F7; font-size: 15px; }
+.mc-info dt { color: #5B6B84; }
+.mc-info dd { margin: 0; font-weight: 600; text-align: right; }
+.mc-info label { display: block; margin-top: 10px; font-size: 14px; color: #3D4A60; }
+.mc-info .dbk-inp { margin-top: 4px; }
+.mc-shot.opt { border-color: #9AAAC0; color: #5B6B84; }
+.mc-fix { display: flex; gap: 8px; margin-top: 10px; }
+.mc-fix .dbk-inp { font-size: 16px; min-width: 0; }
+.mc-shot { width: 52px; height: 52px; flex-shrink: 0; border-radius: 12px; border: 2px dashed #B3261E; background: #fff center / cover no-repeat; color: #B3261E; display: flex; align-items: center; justify-content: center; cursor: pointer; }
+.mc-shots { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.mc-tile { height: 112px; border-radius: 14px; border: 2px dashed #9AAAC0; background: #fff center / cover no-repeat; color: #2F5C9E; font: inherit; font-size: 14px; font-weight: 600; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; cursor: pointer; }
+.mc-tile.has { border: 0; justify-content: flex-end; align-items: flex-start; padding: 8px; }
+.mc-tile.has span { background: rgba(17, 26, 46, .72); color: #fff; border-radius: 8px; padding: 2px 8px; font-size: 13px; }
+.mc-choice button:focus-visible, .mc-tile:focus-visible, .mc-shot:focus-visible { outline: 3px solid rgba(59, 106, 175, .45); outline-offset: 2px; }
+.mc-warn { margin: 0; background: #FFF1C2; color: #7A5300; border-radius: 12px; padding: 10px 12px; font-size: 14px; line-height: 1.5; }
