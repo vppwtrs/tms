@@ -76,6 +76,8 @@
     try { localStorage.setItem(KEY, JSON.stringify(mem)) } catch (e) { /* เต็มหรือถูกปิด */ }
   }
   function call(method, opts) {
+    /* native ไม่รับคำยืนยันที่ไม่บอกว่ามาจากหน้าไหน และตัวเติมเลขให้ของ plugin อาจยังไม่พร้อมตอนเราเรียก */
+    if (method === 'notifyAppReady' && window.__CAPGO_READY_GEN !== undefined) opts = { loadGeneration: window.__CAPGO_READY_GEN }
     return cap.nativePromise('CapacitorUpdater', method, opts || {})
   }
   function within(promise, ms) {
@@ -87,10 +89,12 @@
 
   if (mem.pending && !(mem.pending.version > BUILD)) mem.pending = null
   Object.keys(mem.tries).forEach(function (v) { if (Number(v) < BUILD) delete mem.tries[v] })
-  /* ยังมีรุ่นที่รอสลับทั้งที่เคยสลับไปแล้ว = native ถอยกลับมาและลบไฟล์นั้นทิ้งแล้ว ห้ามเด้งกลับไปทันที */
-  if (mem.pending && mem.tries[mem.pending.version]) {
-    mem.rest = { version: mem.pending.version, until: Date.now() + RETRY_MS }
-    mem.pending = null
+  /* native เพิ่งถอยรุ่นกลับมาและลบไฟล์รุ่นนั้นแล้ว ห้ามเด้งกลับไปทันที รู้ได้สองทาง:
+     ครั้งก่อนเปิดรุ่นที่ใหม่กว่านี้ หรือสลับไปแล้วแต่รุ่นนั้นไม่ทันได้ทำงานเลย */
+  var backFrom = mem.failsOf > BUILD ? mem.failsOf : mem.pending && mem.tries[mem.pending.version] ? mem.pending.version : 0
+  if (backFrom) {
+    mem.rest = { version: backFrom, until: Date.now() + RETRY_MS }
+    if (mem.pending && mem.pending.version === backFrom) mem.pending = null
   }
   var failsBefore = mem.failsOf === BUILD ? mem.fails || 0 : 0
   mem.failsOf = BUILD

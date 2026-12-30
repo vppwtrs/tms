@@ -110,6 +110,13 @@ threading.Thread(target=server.serve_forever, daemon=True).start()
 if platform == "android":
     run("adb", "-s", device, "reverse", "tcp:8123", "tcp:8123")
 
+# หน้าขอสิทธิ์ของเครื่องหยุดแอปไว้ ให้สิทธิ์ก่อนเพื่อทดสอบเฉพาะตัวอัปเดต
+if platform == "ios":
+    run("xcrun", "simctl", "privacy", device, "grant", "location", APP)
+else:
+    for p in ("ACCESS_COARSE_LOCATION", "ACCESS_FINE_LOCATION"):
+        run("adb", "-s", device, "shell", "pm", "grant", APP, f"android.permission.{p}")
+
 mark = launch()
 expect(("v", 100), mark, 90, "รุ่นที่ติดมากับแอป")
 time.sleep(8)
@@ -128,16 +135,8 @@ for bad, what in ((300, "จอขาว"), (400, "ค้างทั้งจ�
     fetched(bad, launch())
     mark = launch()
     after = expect(("v", bad), mark, 40, f"ลองรุ่น {bad}")
-    try_live = time.time() + 45
-    while time.time() < try_live and ("v", 200) not in log[after:]:
-        time.sleep(0.5)
-    if ("v", 200) in log[after:]:
-        passed(f"รุ่นที่{what} ถอยกลับรุ่น 200 เองโดยไม่ต้องปิดแอป")
-    else:
-        shot(f"3-stuck-{bad}")
-        feed = None
-        expect(("v", 200), launch(), 40, f"ถอยจากรุ่น {bad} หลังเปิดแอปใหม่")
-        passed(f"รุ่นที่{what} ถอยกลับรุ่น 200 หลังปิดเปิดแอปหนึ่งครั้ง")
+    expect(("v", 200), after, 60, f"ถอยจากรุ่น {bad} เองโดยไม่ปิดแอป")
+    passed(f"รุ่นที่{what} ถอยกลับรุ่น 200 เองโดยไม่ต้องปิดแอป")
     time.sleep(6)
     shot(f"3-rollback-from-{bad}")
 
@@ -146,20 +145,12 @@ fetched(500, launch())
 expect(("v", 500), launch(), 40, "ใช้รุ่น 500")
 time.sleep(14)  # ผ่านด่านว่าใช้ได้แล้ว จากนั้นค้างที่ราววินาทีที่ 9
 passed("รุ่น 500 ใช้ได้ก่อน แล้วค้างทั้งจอภายหลัง")
-stop()
-expect(("v", 500), launch(), 40, "เปิดรุ่น 500 ซ้ำ")
-time.sleep(1)
-
+mark = len(log)
 feed = 600
-for attempt in range(3):
-    mark = launch()
-    time.sleep(20)
-    if ("v", 600) in log[mark:]:
-        break
-expect(("v", 600), mark, 5, "รับรุ่นแก้ 600 ทั้งที่รุ่นเดิมค้าง")
+expect(("v", 600), mark, 60, "รับรุ่นแก้ 600 เองทั้งที่จอค้าง โดยไม่ปิดแอป")
 time.sleep(6)
 shot("4-fixed-600")
-passed(f"แอปที่ค้างรับรุ่นแก้ได้ (เปิดครั้งที่ {attempt + 1})")
+passed("แอปที่ค้างรับรุ่นแก้ได้เองโดยไม่ต้องปิดแอป")
 
 feed = 700
 fetched(700, launch())

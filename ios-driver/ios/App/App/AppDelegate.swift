@@ -1,13 +1,15 @@
 import UIKit
+import WebKit
 import Capacitor
 
 @UIApplicationMain
 class AppDelegate: UIResponder, UIApplicationDelegate {
 
     var window: UIWindow?
+    private let watchdog = FreezeWatchdog()
 
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
-        // Override point for customization after application launch.
+        watchdog.start { [weak self] in self?.window }
         return true
     }
 
@@ -46,4 +48,50 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
         return ApplicationDelegateProxy.shared.application(application, continue: userActivity, restorationHandler: restorationHandler)
     }
 
+}
+
+/// หน้าเว็บที่ค้างสนิทโหลดหน้าใหม่ทับไม่ได้ แม้ตัวอัปเดตสั่งถอยรุ่นแล้ว
+/// จึงถามหน้าเว็บทุก 2 วินาที เงียบครบ 20 วินาทีให้สร้างหน้าใหม่ทั้งชุด (ได้ process ใหม่)
+/// ต้องนานกว่า appReadyTimeout (15 วินาที) เพื่อให้ถอยรุ่นเสร็จก่อน
+final class FreezeWatchdog {
+    private let limit = 10
+    private var missed = 0
+    private var answered = true
+    private var round = 0
+
+    func start(window: @escaping () -> UIWindow?) {
+        Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in self?.tick(window()) }
+    }
+
+    private func tick(_ window: UIWindow?) {
+        // กล่องยืนยันของหน้าเว็บ กล้อง หรือหน้าขอสิทธิ์ หยุดหน้าเว็บไว้ตามปกติ ไม่ใช่ค้าง
+        guard UIApplication.shared.applicationState == .active,
+              let window = window,
+              let page = window.rootViewController as? CAPBridgeViewController,
+              page.presentedViewController == nil,
+              let webView = page.webView else {
+            reset()
+            return
+        }
+        missed = answered ? 0 : missed + 1
+        if missed >= limit {
+            reset()
+            webView.stopLoading()
+            window.rootViewController = UIStoryboard(name: "Main", bundle: nil).instantiateInitialViewController()
+            return
+        }
+        if answered {
+            answered = false
+            let asked = round
+            webView.evaluateJavaScript("1") { [weak self] _, _ in
+                if self?.round == asked { self?.answered = true }
+            }
+        }
+    }
+
+    private func reset() {
+        round += 1
+        missed = 0
+        answered = true
+    }
 }

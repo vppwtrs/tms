@@ -206,10 +206,15 @@ describe('ตัวอัปเดตในแอป', () => {
     expect(mem().fails).toBe(0)
   })
 
-  it('เพิ่งถูกถอยรุ่น: ยืนยันรุ่นเดิมทันที ไม่เด้งกลับไปรุ่นเสีย และรับรุ่นที่ใหม่กว่าได้', async () => {
-    const rolledBack = { pending: { id: 'b300', version: 300 }, tries: { 300: 1 }, fails: 1, failsOf: 300, good: 200 }
-    localStorage.setItem(KEY, JSON.stringify(rolledBack))
+  it.each([['รุ่นเสียได้เริ่มทำงาน', true], ['รุ่นเสียไม่ทันได้ทำงาน', false]])('เพิ่งถูกถอยรุ่น (%s): ยืนยันรุ่นเดิมทันที ไม่เด้งกลับไปรุ่นเสีย และรับรุ่นที่ใหม่กว่าได้', async (_name, ran) => {
+    localStorage.setItem(KEY, JSON.stringify({ pending: { id: 'b300', version: 300 }, tries: { 300: 1 }, fails: 1, failsOf: 200, good: 200 }))
     feed = latest(300)
+    if (ran) {
+      open(300)
+      vi.clearAllTimers()
+      calls = []
+      document.head.innerHTML = ''
+    }
     open(200)
     expect(did('notifyAppReady')).toHaveLength(1)
     await tick()
