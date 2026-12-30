@@ -71,16 +71,23 @@ self.addEventListener('fetch', (event) => {
     /* no-cache = ถามเซิร์ฟเวอร์ทุกครั้ง หน้าเก่าในแคช (Pages ให้ 10 นาที)
        ชี้ไปไฟล์ที่ถูกลบแล้วหลังขึ้นรุ่นใหม่ เปิดมาจะเป็นจอขาว */
     event.respondWith(
-      fetch(request.url, { cache: 'no-cache', credentials: 'same-origin' })
+      fetch(request.url, { cache: 'no-cache', credentials: 'same-origin', redirect: 'manual' })
         .then((res) => {
-          const copy = res.clone()
-          caches.open(CACHE).then((cache) => cache.put(INDEX, copy)).catch(() => {})
+          /* หน้าที่เซิร์ฟเวอร์ตอบผิดพลาดห้ามทับหน้าที่เก็บไว้เปิดตอนไม่มีเน็ต */
+          if (res.ok) {
+            const copy = res.clone()
+            caches.open(CACHE).then((cache) => cache.put(INDEX, copy)).catch(() => {})
+          }
           return res
         })
         .catch(() => caches.match(INDEX)),
     )
     return
   }
+
+  /* แอปถามหาหน้าแรกเพื่อเทียบรุ่น (utils/freshApp.ts) ต้องได้ของจริงจากเซิร์ฟเวอร์
+     ถ้าตอบจากแคช แถบ "มีแอปรุ่นใหม่" จะไม่ขึ้น หรือขึ้นค้างกดเท่าไรก็ไม่หาย */
+  if (url.pathname === BASE || url.pathname === INDEX) return
 
   // asset → cache-first (ไฟล์มี hash จึงปลอดภัย)
   event.respondWith(
