@@ -1807,7 +1807,7 @@ export type Database = {
       i_can: { Args: { p_permission: string }; Returns: boolean }
       import_tms_shipments: { Args: { p_date: string }; Returns: Json }
       import_tms_trip: {
-        Args: { p_driver_ids?: number[]; p_tms_id: string }
+        Args: { p_driver_ids?: number[]; p_tms_id: string; p_vehicle_id?: number }
         Returns: Json
       }
       link_tms_orders_to_customers: { Args: never; Returns: Json }

@@ -71,7 +71,7 @@ export async function previewTrips(date?: string): Promise<TmsTripsPreview> {
 /** สร้างเที่ยว + ออเดอร์ของใบในเที่ยวในทรานแซกชันเดียว
  *  กดซ้ำเที่ยวเดิมไม่สร้างเที่ยวที่สอง (คืน `already: true`) */
 /** สั่งงานเที่ยวหนึ่ง — ระบุคนขับเองได้ ถ้าไม่ระบุจะใช้การจับคู่ชื่อที่เคยยืนยันไว้ */
-export async function importTrip(tmsId: string, driverIds?: number[]): Promise<{
+export async function importTrip(tmsId: string, driverIds?: number[], vehicleId?: number): Promise<{
   trip_id: number
   trip_no?: string
   status?: string
@@ -83,6 +83,7 @@ export async function importTrip(tmsId: string, driverIds?: number[]): Promise<{
   const { data, error } = await supabase.rpc('import_tms_trip', {
     p_tms_id: tmsId,
     p_driver_ids: driverIds?.length ? driverIds : null,
+    ...(vehicleId ? { p_vehicle_id: vehicleId } : {}),
   })
   if (error) throw toDataError(error)
   return data as { trip_id: number; created_orders: number; already: boolean }

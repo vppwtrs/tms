@@ -379,7 +379,7 @@ export interface Database {
         Returns: void
       }
       import_tms_trip: {
-        Args: { p_tms_id: string; p_driver_ids?: number[] | null }
+        Args: { p_tms_id: string; p_driver_ids?: number[] | null; p_vehicle_id?: number | null }
         Returns: {
           trip_id: number
           created_orders: number

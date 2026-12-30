@@ -5,8 +5,9 @@ import {
   linkOrdersToCustomers, tripDetail, autoImportReadyTrips,
   type TmsTripsPreview, type TmsTripDetail, type TmsPickingList,
 } from '../api/tms'
-import { listDrivers } from '../api/vehicles'
-import type { DriverRow } from '../types/database'
+import { listDrivers, listVehicles } from '../api/vehicles'
+import { needsVehiclePick } from '../utils/tmsPlate'
+import type { DriverRow, VehicleRow } from '../types/database'
 import type { TmsPullEngine } from '../hooks/useTmsPull'
 import { useCloudAuth } from '../context/CloudAuthContext'
 import { useToast } from '../context/ToastContext'
@@ -31,7 +32,8 @@ import { fmtDate, fmtMoney, todayIso } from '../utils/format'
  * สิ่งเดียวที่กันการนำเข้าคือ **ชื่อคนขับที่ยังไม่จับคู่** เพราะคนขับต้องผูกกับบัญชีผู้ใช้
  * ถึงจะเห็นงานตัวเอง (RLS แขวนอยู่กับ drivers.user_id) เดาผิด = งานไปโผล่ในมือคนที่ไม่ได้วิ่ง
  *
- * **ทะเบียนไม่กัน** ระบบสร้างรถให้เองจากทะเบียนที่ TMS บอกมา และ **ห้ามผูกรถกับคนขับ**
+ * **ทะเบียนไม่กัน** ระบบสร้างรถให้เองจากทะเบียนที่ TMS บอกมา ยกเว้นข้อความที่ไม่ใช่ทะเบียน
+ * (เช่น ชื่อคนขับที่กรอกผิดช่อง) ต้องเลือกรถเอง และ **ห้ามผูกรถกับคนขับ**
  * ที่ไหนในระบบ — กองรถมี 4W 5 คัน คนขับคนเดิมไม่ได้ใช้คันเดิมทุกวัน
  * รถถูกผูกที่ระดับ "เที่ยว" เท่านั้น ซึ่งเป็นความจริงเฉพาะวันนั้น
  */
@@ -125,6 +127,9 @@ export function TmsTripsPanel({ pull, onChanged }: { pull: TmsPullEngine; onChan
      พร้อมข้อความ "กำลังโหลด" ไม่ใช่ค้างอยู่เฉย ๆ จนกว่า RPC จะตอบ */
   /* รายชื่อคนขับจริงในระบบ — คนวางแผนต้องเลือกจากรายชื่อนี้ ไม่ใช่ให้ระบบเดาจากชื่อใน TMS */
   const [roster, setRoster] = useState<DriverRow[]>([])
+  const [vehicles, setVehicles] = useState<VehicleRow[] | null>(null)
+  /* รถที่คนวางแผนเลือกให้เที่ยวที่ช่องทะเบียนจาก TMS ไม่ใช่ทะเบียน */
+  const [car, setCar] = useState<Record<string, number>>({})
   const [pick, setPick] = useState<Record<string, string>>({})
   /* คนขับที่คนวางแผนเลือกให้เที่ยวนั้น เก็บด้วย tms_id ของเที่ยว */
   /* คนขับของเที่ยวหนึ่งเป็นรายการ ไม่ใช่คนเดียว — คนแรกคือคนขับหลัก (คนที่ปิดเที่ยวได้)
@@ -162,6 +167,9 @@ export function TmsTripsPanel({ pull, onChanged }: { pull: TmsPullEngine; onChan
     listDrivers({ limit: 200 })
       .then((r) => setRoster(r.rows))
       .catch(() => setRoster([]))
+    listVehicles({ limit: 200 })
+      .then((r) => setVehicles(r.rows.filter((v) => v.status !== 'inactive')))
+      .catch(() => setVehicles(null))
   }, [])
 
   /* ถามทีเดียวสำหรับทั้งทะเบียน ไม่ใช่ต่อเที่ยว — หน้านี้แสดงหลายเที่ยวของวันเดียวกัน
@@ -199,7 +207,10 @@ export function TmsTripsPanel({ pull, onChanged }: { pull: TmsPullEngine; onChan
       /* คนวางแผนเลือกคนขับไว้ที่แถวนี้หรือยัง ถ้าเลือกแล้วให้ใช้คนนั้น
          ไม่เลือกก็ใช้การจับคู่ชื่อที่เคยยืนยันไว้ตามเดิม */
       const chosen = (assign[tmsId] ?? []).filter((id) => id > 0)
-      const r = await importTrip(tmsId, chosen.length ? chosen : undefined)
+      /* TMS อาจแก้ทะเบียนให้ถูกหลังเลือกรถไปแล้ว ช่องเลือกหายไปแล้วห้ามส่งคันเก่าตามไป */
+      const plate = data?.trips.find((t) => t.tms_id === tmsId)?.license_plate ?? null
+      const vehicleId = needsVehiclePick(plate, vehicles) ? car[tmsId] || undefined : undefined
+      const r = await importTrip(tmsId, chosen.length ? chosen : undefined, vehicleId)
       push('success', r.already
         ? `เที่ยว ${tripNo} นำเข้าไปแล้วก่อนหน้านี้`
         : `นำเข้าเที่ยว ${tripNo} แล้ว · ออเดอร์ใหม่ ${r.created_orders} ใบ` +
@@ -386,6 +397,9 @@ export function TmsTripsPanel({ pull, onChanged }: { pull: TmsPullEngine; onChan
                    แผนยังเปลี่ยนได้ทั้งรถ คนขับ และรายการของ ฐานปฏิเสธอยู่แล้ว ตรงนี้คือไม่ให้
                    กดแล้วเด้ง error */
                 const confirmed = readyForImport(t.status, t.status_id)
+                const needCar = needsVehiclePick(t.license_plate, vehicles)
+                /* ทะเบียนมาอยู่ในช่องคนขับ ให้เลือกคนเอง ห้ามชวนเพิ่มทะเบียนเป็นคนขับใหม่ */
+                const plateAsDriver = unmapped.some((n) => /[0-9]{3}/.test(n))
                 const blocked = unmapped.length > 0 || !t.driver_id
                 return (
                   <tr key={t.tms_id}>
@@ -437,11 +451,31 @@ export function TmsTripsPanel({ pull, onChanged }: { pull: TmsPullEngine; onChan
                       )}
                     </td>
                     <td>
+                      {needCar && confirmed && !t.imported && t.status_id !== 6 && (
+                        <div style={{ display: 'grid', gap: 3, marginBottom: 6 }}>
+                          <div style={{ fontSize: 11.5, color: 'var(--danger)' }}>
+                            {t.license_plate?.trim()
+                              ? `ช่องทะเบียนจาก TMS เป็น “${t.license_plate.trim()}” ไม่ใช่ทะเบียนรถ — เลือกรถที่วิ่งจริง`
+                              : 'TMS ไม่ได้ส่งทะเบียนมา — เลือกรถที่วิ่งจริง'}
+                          </div>
+                          <Select
+                            aria-label={`รถของเที่ยว ${t.trip_no}`}
+                            value={car[t.tms_id] || ''}
+                            disabled={!canDispatch}
+                            onChange={(e) => setCar({ ...car, [t.tms_id]: Number(e.target.value) || 0 })}
+                          >
+                            <option value="">— เลือกรถ —</option>
+                            {(vehicles ?? []).map((v) => (
+                              <option key={v.id} value={v.id}>{v.plate_no}</option>
+                            ))}
+                          </Select>
+                        </div>
+                      )}
                       {t.imported ? (
                         <Badge label="นำเข้าแล้ว" tone="neutral" />
                       ) : t.status_id === 6 ? (
                         <span style={{ fontSize: 12, color: 'var(--muted)' }}>ยกเลิกที่ TMS</span>
-                      ) : waitingTms || !t.driver_id ? (
+                      ) : waitingTms || !t.driver_id || plateAsDriver ? (
                         /* TMS ยังไม่จ่ายคนขับ หรือชื่อที่ส่งมายังไม่รู้จัก — ไม่ต้องรอ TMS อีกแล้ว
                            คนวางแผนชี้ตัวคนขับเองได้ที่นี่ แล้วสั่งงานได้เลย
                            การเดาชื่อจาก TMS เคยจับคนผิดมาแล้ว คนเป็นคนตัดสินดีกว่า */
@@ -507,7 +541,7 @@ export function TmsTripsPanel({ pull, onChanged }: { pull: TmsPullEngine; onChan
                           <Button
                             onClick={() => void run(t.tms_id, t.trip_no)}
                             loading={busy === t.tms_id}
-                            disabled={!canDispatch || !confirmed || !(assign[t.tms_id] ?? []).some((id) => id > 0)}
+                            disabled={!canDispatch || !confirmed || (needCar && !car[t.tms_id]) || !(assign[t.tms_id] ?? []).some((id) => id > 0)}
                           >
                             สั่งงานเที่ยวนี้
                           </Button>
@@ -577,7 +611,7 @@ export function TmsTripsPanel({ pull, onChanged }: { pull: TmsPullEngine; onChan
                         <Button
                           onClick={() => void run(t.tms_id, t.trip_no)}
                           loading={busy === t.tms_id}
-                          disabled={!canDispatch}
+                          disabled={!canDispatch || (needCar && !car[t.tms_id])}
                         >
                           นำเข้าเที่ยวนี้
                         </Button>
@@ -587,7 +621,7 @@ export function TmsTripsPanel({ pull, onChanged }: { pull: TmsPullEngine; onChan
                           แล้วชี้ไปที่การจับคู่ ทั้งที่ปุ่มติดเพราะยังไม่ได้เลือกคนในช่อง */}
                       {/* ขึ้นเฉพาะกิ่งที่กำลังให้จับคู่ชื่อจริง ๆ — กิ่งสั่งงาน (ยังไม่รู้จักคนขับ)
                           มีช่องเลือกคนขับของตัวเองอยู่แล้ว ข้อความนี้ไปซ้อนใต้ปุ่มนั้นแล้วชี้ผิดที่ */}
-                      {unmapped.length > 0 && t.driver_id && !waitingTms && !t.imported && t.status_id !== 6 && (
+                      {unmapped.length > 0 && t.driver_id && !plateAsDriver && !waitingTms && !t.imported && t.status_id !== 6 && (
                         <div style={{ fontSize: 11.5, color: 'var(--muted)', marginTop: 4 }}>
                           จับคู่ชื่อคนขับแล้วถึงจะนำเข้าได้
                         </div>
