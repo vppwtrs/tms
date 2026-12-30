@@ -6,6 +6,7 @@ export const TMS_EXPIRED_EVENT = 'tms-token-expired'
 
 export const clearTmsToken = (): void => {}
 export function signalTmsExpired(): void {}
+export function setCaptchaToken(): void {}
 export function takeSignedOutReason(): string | null { return null }
 export function tmsTokenSecondsLeft(): number | null { return null }
 

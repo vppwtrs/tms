@@ -2,17 +2,20 @@
   "name": "ios-driver",
   "version": "1.0.0",
   "private": true,
-  "description": "Capacitor shell that ships the driver screens as a native iOS app",
+  "description": "Capacitor shell that ships the driver screens as native iOS and Android apps",
   "scripts": {
     "prepare:web": "node scripts/copy-web.mjs",
     "sync": "npm run prepare:web && cap sync ios",
+    "sync:android": "npm run prepare:web && cap sync android",
     "open": "cap open ios",
     "add:ios": "cap add ios"
   },
   "dependencies": {
     "@capacitor-community/background-geolocation": "^1.2.26",
+    "@capacitor/android": "^7.6.8",
     "@capacitor/core": "^7.6.8",
-    "@capacitor/ios": "^7.6.8"
+    "@capacitor/ios": "^7.6.8",
+    "@capgo/capacitor-updater": "7.54.14"
   },
   "devDependencies": {
     "@capacitor/cli": "^7.6.8"

@@ -1,0 +1,115 @@
+# พิสูจน์ตัวอัปเดตในแอปบน iOS Simulator และ Android emulator จริง:
+# รับรุ่นใหม่ได้, รุ่นเสียถอยกลับเอง, แอปที่ค้างอยู่ยังรับรุ่นแก้ได้
+# ใช้ข้อมูลสาธิตและ server อัปเดตในเครื่องของ runner ไม่แตะระบบจริง
+name: app-update-e2e
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [feat/app-update]
+
+concurrency:
+  group: app-update-e2e-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  TMS_UPDATE_E2E: '1'
+
+jobs:
+  bundles:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: bash ios-driver/e2e/make-bundles.sh "$RUNNER_TEMP/bundles"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: e2e-bundles
+          path: ${{ runner.temp }}/bundles
+          retention-days: 1
+
+  ios:
+    needs: bundles
+    runs-on: macos-15
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - uses: actions/download-artifact@v4
+        with:
+          name: e2e-bundles
+          path: bundles
+      - run: cp -R bundles/dist-100 web/dist && npm run sync -w ios-driver
+      - name: อนุญาต http ในเครื่อง เฉพาะตัวทดสอบ
+        run: /usr/libexec/PlistBuddy -c 'Add :NSAppTransportSecurity dict' -c 'Add :NSAppTransportSecurity:NSAllowsLocalNetworking bool true' ios-driver/ios/App/App/Info.plist
+      - name: Build
+        working-directory: ios-driver/ios/App
+        run: |
+          xcodebuild -workspace App.xcworkspace -scheme App -configuration Debug -sdk iphonesimulator \
+            -derivedDataPath build CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" -quiet build
+      - name: Test
+        run: |
+          UDID=$(xcrun simctl list devices available --json \
+            | python3 -c "import json,sys;d=json.load(sys.stdin)['devices'];print(next(x['udid'] for v in d.values() for x in v if x['name'].startswith('iPhone')))")
+          xcrun simctl boot "$UDID" && xcrun simctl bootstatus "$UDID"
+          xcrun simctl install "$UDID" ios-driver/ios/App/build/Build/Products/Debug-iphonesimulator/App.app
+          python3 ios-driver/e2e/update_e2e.py ios "$UDID" bundles
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: e2e-ios-shots
+          path: shots/
+          retention-days: 14
+
+  android:
+    needs: bundles
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - run: npm ci
+      - uses: actions/download-artifact@v4
+        with:
+          name: e2e-bundles
+          path: bundles
+      - run: cp -R bundles/dist-100 web/dist && npm run sync:android -w ios-driver
+      - name: Build
+        working-directory: ios-driver/android
+        run: bash ./gradlew assembleDebug --no-daemon -q
+      - name: เปิดใช้ KVM ให้ emulator เร็วพอ
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - name: Test
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          script: adb install ios-driver/android/app/build/outputs/apk/debug/app-debug.apk && python3 ios-driver/e2e/update_e2e.py android emulator-5554 bundles
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: e2e-android-shots
+          path: shots/
+          retention-days: 14

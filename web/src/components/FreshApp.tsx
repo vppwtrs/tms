@@ -1,5 +1,6 @@
 import { Component, useEffect, useState } from 'react'
 import { recover, reloadFresh, watchVersion } from '../utils/freshApp'
+import { applyAppUpdate, isInstalledApp, watchAppUpdate } from '../utils/appUpdate'
 import '../styles/fresh-app.css'
 
 /** จอสำรองตอนแอปเปิดไม่ขึ้น ดีกว่าจอขาวที่ไม่บอกอะไรเลย */
@@ -33,12 +34,15 @@ export class FreshBoundary extends Component<{ children: React.ReactNode }, { st
 /** ไม่โหลดซ้ำเองตอนใช้งานอยู่ เพราะรูปหรือข้อมูลที่กรอกค้างไว้จะหาย ให้คนกดเอง */
 export function UpdateBar(): React.JSX.Element | null {
   const [fresh, setFresh] = useState(false)
-  useEffect(() => (import.meta.env.PROD ? watchVersion(() => setFresh(true)) : undefined), [])
+  useEffect(() => {
+    if (isInstalledApp()) return watchAppUpdate(setFresh)
+    return import.meta.env.PROD ? watchVersion(() => setFresh(true)) : undefined
+  }, [])
   if (!fresh) return null
   return (
     <div className="fresh-bar" role="status">
       <span>มีแอปรุ่นใหม่</span>
-      <button type="button" className="fresh-btn" onClick={() => void reloadFresh()}>อัปเดต</button>
+      <button type="button" className="fresh-btn" onClick={() => void (isInstalledApp() ? applyAppUpdate() : reloadFresh())}>อัปเดต</button>
     </div>
   )
 }

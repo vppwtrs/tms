@@ -21,6 +21,7 @@ import { CANCEL_STOP_REASONS, TRIP_STATUS_LABEL } from '../utils/constants'
 import { fmtDate, fmtDateTime, fmtLongToday, fmtTime } from '../utils/format'
 import { applyThemePref, getThemePref, type ThemePref } from '../utils/theme'
 import { Badge, Button, ConfirmDialog, EmptyState, ErrorBox, Field, Input, Modal, Skeleton, Textarea } from '../components/ui'
+import { AppVersionRow } from '../components/AppVersionRow'
 import { HistoryStopPod } from '../components/driver/HistoryStopPod'
 import { PodViewModal } from '../components/PodViewModal'
 import { JobFocus } from '../components/driver/JobFocus'
@@ -64,7 +65,7 @@ export default function CloudMyJobs(): React.JSX.Element {
      ตั้งได้เฉพาะตอน build โหมดสาธิต ของจริงไม่เคยมีค่านี้จึงได้ 'jobs' เสมอ */
   const startTab = import.meta.env.VITE_DEMO_TAB
   const [tab, setTab] = useState<'jobs' | 'check' | 'history' | 'me'>(
-    startTab === 'history' || startTab === 'me' ? startTab : 'jobs',
+    startTab === 'check' || startTab === 'history' || startTab === 'me' ? startTab : 'jobs',
   )
   const [pwOpen, setPwOpen] = useState(false)
   const [theme, setTheme] = useState<ThemePref>(() => getThemePref())
@@ -730,6 +731,7 @@ export default function CloudMyJobs(): React.JSX.Element {
               <span className={`it-v${syncQueue.length ? ' is-wait' : ''}`}>{syncQueue.length ? `${syncQueue.length} รายการ` : 'ไม่มี'}</span>
               <IconChevronRight size={16} aria-hidden />
             </button>
+            <AppVersionRow />
           </div>
           <div className="grp">
             <button type="button" className="it" onClick={() => setPwOpen(true)}>

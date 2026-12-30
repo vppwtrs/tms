@@ -116,7 +116,8 @@ const BASE = import.meta.env.BASE_URL
 const ROUTER_BASE = BASE.replace(/\/$/, '')
 
 // PWA: เปิด service worker เฉพาะ production build (dev ไม่ cache เพื่อไม่ให้ค้าง)
-if (import.meta.env.PROD && 'serviceWorker' in navigator) {
+// แอปที่ติดตั้งในเครื่องไม่ใช้ ไฟล์อยู่ในเครื่องแล้ว และแคชของมันจะบังรุ่นที่เพิ่งอัปเดต
+if (import.meta.env.PROD && !import.meta.env.VITE_APP_BUILD && 'serviceWorker' in navigator) {
   window.addEventListener('load', () => {
     navigator.serviceWorker
       .register(`${BASE}sw.js`)

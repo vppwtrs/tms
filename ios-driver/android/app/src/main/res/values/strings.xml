@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">TMS คนขับ</string>
+    <string name="title_activity_main">TMS คนขับ</string>
+    <string name="package_name">com.transplus.tms.driver</string>
+    <string name="custom_url_scheme">com.transplus.tms.driver</string>
+</resources>

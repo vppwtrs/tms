@@ -1,0 +1,42 @@
+# สร้างแอปคนขับสำหรับ Android — ได้ .apk ที่ยังไม่เซ็น
+# กุญแจเซ็นไม่อยู่ใน repo และไม่อยู่ใน GitHub ต้องเซ็นก่อนถึงจะติดตั้งได้
+name: android-driver
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [feat/app-update]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - run: npm ci
+      - run: echo "APP_BUILD=$(git log -1 --format=%ct)" >> "$GITHUB_ENV"
+      - name: Build the web bundle
+        run: VITE_APP_BUILD=$APP_BUILD npm run build:cloud -w web
+        env:
+          VITE_SUPABASE_URL: ${{ vars.SUPABASE_URL }}
+          VITE_SUPABASE_ANON_KEY: ${{ vars.SUPABASE_ANON_KEY }}
+          VITE_LONGDO_KEY: ${{ vars.LONGDO_KEY }}
+      - run: npm run sync:android -w ios-driver
+      - working-directory: ios-driver/android
+        run: bash ./gradlew assembleRelease --no-daemon -q
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tms-driver-unsigned-apk
+          path: ios-driver/android/app/build/outputs/apk/release/app-release-unsigned.apk
+          retention-days: 14

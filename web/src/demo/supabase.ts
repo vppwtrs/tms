@@ -25,3 +25,14 @@ export const supabase = {
   channel,
   removeChannel: () => {},
 }
+
+/** หน้าล็อกอินใช้แยกชนิด error ต้องมีรูปเดียวกับ api/supabase.ts */
+export class DataError extends Error {
+  constructor(
+    public readonly code: string,
+    message: string,
+  ) {
+    super(message)
+    this.name = 'DataError'
+  }
+}

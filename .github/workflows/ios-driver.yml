@@ -11,7 +11,7 @@ name: ios-driver
 on:
   workflow_dispatch:
   push:
-    branches: [feat/ios-driver-app]
+    branches: [feat/ios-driver-app, feat/app-update]
     paths:
       - 'ios-driver/**'
       - 'web/**'
@@ -32,8 +32,11 @@ jobs:
 
       - run: npm ci
 
+      # เลขรุ่นเดียวกับที่ deploy-pages ใช้ แอปจะได้รู้ว่าบนเว็บใหม่กว่าตัวเองไหม
+      - run: echo "APP_BUILD=$(git log -1 --format=%ct)" >> "$GITHUB_ENV"
+
       - name: Build the web bundle
-        run: npm run build:cloud -w web
+        run: VITE_APP_BUILD=$APP_BUILD npm run build:cloud -w web
         env:
           VITE_SUPABASE_URL: ${{ vars.SUPABASE_URL }}
           VITE_SUPABASE_ANON_KEY: ${{ vars.SUPABASE_ANON_KEY }}
@@ -52,6 +55,7 @@ jobs:
             -configuration Release \
             -sdk iphoneos \
             -derivedDataPath build \
+            CURRENT_PROJECT_VERSION="$APP_BUILD" \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY="" \

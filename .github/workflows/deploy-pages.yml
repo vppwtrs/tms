@@ -49,6 +49,19 @@ jobs:
         # เพื่อให้เปิด /orders ตรง ๆ หรือกด refresh แล้วไม่เจอหน้า 404 ของ GitHub
         run: cp web/dist/index.html web/dist/404.html
 
+      - name: รุ่นสำหรับแอปที่ติดตั้งในเครื่อง (โหลดไปอัปเดตเองจาก app/latest.json)
+        # เลขรุ่นคือเวลา commit ถ้ารุ่นใหม่มีปัญหา revert แล้ว push ก็ได้เลขที่ใหม่กว่า
+        # แอปจึงรับโค้ดเดิมกลับไปเหมือนเป็นรุ่นใหม่
+        env:
+          VITE_SUPABASE_URL: ${{ vars.SUPABASE_URL }}
+          VITE_SUPABASE_ANON_KEY: ${{ vars.SUPABASE_ANON_KEY }}
+          VITE_LONGDO_KEY: ${{ vars.LONGDO_KEY }}
+          VITE_BASE: /
+        run: |
+          BUILD=$(git log -1 --format=%ct)
+          VITE_APP_BUILD=$BUILD npm run build:cloud -w web -- --outDir "$RUNNER_TEMP/app-dist"
+          node web/scripts/app-bundle.mjs "$RUNNER_TEMP/app-dist" web/dist/app "$BUILD"
+
       - uses: actions/configure-pages@v5
 
       - uses: actions/upload-pages-artifact@v3

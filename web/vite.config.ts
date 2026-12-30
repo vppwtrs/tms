@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto'
 import { fileURLToPath } from 'node:url'
 import { defineConfig, type Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
+import { APP_BUILD, APP_FEED, appShellPlugin } from './vite.appShell'
 
 /* ===== Content Security Policy =====
    GitHub Pages ตั้ง HTTP header เองไม่ได้ ทางเดียวที่เหลือคือ meta ในหน้า
@@ -49,13 +50,14 @@ const cspPlugin = (): Plugin => ({
          longdo กับ openstreetmap คือ tile ของแผนที่ติดตามรถ
          r2.cloudflarestorage.com คือรูปหลักฐาน POD เปิดผ่าน signed URL อายุ 10 นาที */
       "img-src 'self' data: blob: https://*.supabase.co https://*.r2.cloudflarestorage.com https://tile.openstreetmap.org https://ms.longdo.com",
-      "connect-src 'self' https://*.supabase.co wss://*.supabase.co https://challenges.cloudflare.com",
+      `connect-src 'self' https://*.supabase.co wss://*.supabase.co https://challenges.cloudflare.com${APP_BUILD ? ` ${new URL(APP_FEED).origin}` : ''}`,
       "worker-src 'self'",
       "manifest-src 'self'",
       "object-src 'none'",
       "base-uri 'self'",
       "form-action 'self'",
-      'upgrade-insecure-requests',
+      /* ปิดเฉพาะตอนทดสอบตัวอัปเดตกับ server ในเครื่องที่เป็น http */
+      ...(APP_BUILD && APP_FEED.startsWith('http:') ? [] : ['upgrade-insecure-requests']),
     ].join('; ')
 
     /* ต่อท้าย <meta charset> เอง ไม่ใช้ injectTo: 'head-prepend' เพราะนั่นดัน
@@ -109,7 +111,7 @@ export default defineConfig(({ mode }) => ({
   resolve: {
     alias: mode === 'demo' ? demoAliases : [],
   },
-  plugins: [react(), cspPlugin(), noChunkCycles()],
+  plugins: [react(), appShellPlugin(), cspPlugin(), noChunkCycles()],
   server: { port: 5173 },
   build: {
     target: 'es2019',
